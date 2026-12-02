@@ -1,15 +1,31 @@
 # GMS implementation memory
 
-Use this file to recover state between sessions. Verify claims against the [PRD](PRD.md), [coding rules](../Rules.md), [phase roadmap](Implementation-Phases.md), actual code and tests. Last planning baseline **2026-12-02**, Git **`96a677b`** on `main`. This baseline records source inspection and explicit user decisions. It contains no business implementation or runtime certification.
+Use this file to recover state between sessions. Verify claims against the [PRD](PRD.md), [coding rules](../Rules.md), [phase roadmap](Implementation-Phases.md), actual code and tests. Template baseline **`96a677b`**. Original planning documents **`55a2b3d`** on `main`. Documentation correction review **2026-12-02**. This baseline records source inspection and explicit user decisions. It contains no business implementation or runtime certification.
 
 ## Current project state
 
-- **Current phase:** none in execution. Phase 1 is the first delivery target. Its affected work is **Blocked** pending legacy-account/tenant assignment, first SuperAdmin and invitation-lifecycle details (D03–D05).
-- **Completed phases:** none. **Pending:** Phases 2–26 are Not Started. Later feature-specific blockers are listed by phase in the decision register. A decision that affects one workflow need not block unrelated work.
-- **Acceptance:** every phase UAT and the release checklist remain unchecked. No external mobile, accounts, hardware, sandbox integration or production environment was verified.
-- **Recommended next action:** before implementing P1, show the owner-activation workflow using U03–U05, obtain the remaining invitation and legacy-role rules, and record them here. Inspect the current auth/roles and migrations again. Establish baseline tests when dependencies are available. This planning request does not authorize starting a phase.
+- **Implementation** — P1 through P26, including P4a, are Not Started. No completed or in-progress phases. P1 is planning-ready for a fresh deployment and awaits explicit user authorization to begin.
+- **Automated and integration verification** — no application tests, migrations, runtime benchmarks, exports or provider checks have been run for the planned slices. Establish the starter baseline at execution.
+- **Human acceptance** — all phase UAT, external Flutter/hardware evidence and release sign-offs are pending. Record actual confirmer, date and scenario independently of agent verification.
+- **Business decisions** — U01–U12 are confirmed. D03–D27 retain open fragments only for their named capabilities. The 2 December 2026 approval covers documentation corrections. The next action is to await authorization for P1, then use its fresh-install invitation checklist.
+
+### Documentation correction review
+
+The [independent audit](Implementation-Plan-Audit.md) describes the original proposal. The user approved corrections on 2026-12-02. Findings below are addressed in planning. The linked checks describe evidence still to be collected.
+
+| Findings | Correction and remaining gate |
+|---|---|
+| F01, F02 | SuperAdmin-only sibling creation and assigned-owner access are explicit in [P3-U2](Implementation-Phases.md#p3-u2). [P4a](Implementation-Phases.md#p4a) owns the first receipt/close. [P13-U1](Implementation-Phases.md#p13-u1) verifies refusal outside an open shift. D18 governs the selected tender and operator actions. |
+| F03, F04, F10 | [P3-U4](Implementation-Phases.md#p3-u4), [P6-A1](Implementation-Phases.md#p6-a1), [P6-A2](Implementation-Phases.md#p6-a2), [P10-U1](Implementation-Phases.md#p10-u1) and [P14-U1](Implementation-Phases.md#p14-u1) connect real data producers, two-gym identity recovery and concurrent OTP redemption. Identity, channel and discovery policies still gate those paths. |
+| F05, F06, F07 | [P7-A2](Implementation-Phases.md#p7-a2), [P8-A2](Implementation-Phases.md#p8-a2) and [P9-A2](Implementation-Phases.md#p9-a2) cover expired-counter writes, offline rebuilds and full authenticated timing. [P11-A2](Implementation-Phases.md#p11-a2), [P12-A1](Implementation-Phases.md#p12-a1) and [P13-A2](Implementation-Phases.md#p13-a2) cover host changes and competing tenders. D08–D12 supply policy or numerical expectations. |
+| F08, F09 | U12 closes non-photo workflow scope. [P18-A1](Implementation-Phases.md#p18-a1) and [P18-A2](Implementation-Phases.md#p18-a2) verify private transfer, quota and reassignment under the future D16 contract. |
+| F11, F12, F13 | [P1-A2](Implementation-Phases.md#p1-a2) checks fresh bootstrap and starter regressions, [P10-A1](Implementation-Phases.md#p10-a1) preserves HTTP session storage, and [P1-A4](Implementation-Phases.md#p1-a4) checks the first real Redis worker delivery. |
+| F14, F15 | Same-gym authorizations, observable phase-local UAT and external device acceptance are separate checks. See [P2-U2](Implementation-Phases.md#p2-u2), [P7-U2](Implementation-Phases.md#p7-u2), [P19-A2](Implementation-Phases.md#p19-a2) and [P20-U2](Implementation-Phases.md#p20-u2). Prerequisites distinguish required phases from conditional inputs and the affected decision fragments. |
+| F16, F17, F18 | [P23-A2](Implementation-Phases.md#p23-a2) needs D21 passage/accounting outcomes. D27 owns milestone choices. The [matrix](Implementation-Phases.md#prd-coverage-matrix) links directly to individual checks. |
 
 ### Repository evidence to revisit
+
+The documentation re-audit on 2026-12-02 found 27 slices and 55 required dependency edges. P1 is the sole root. The required graph and the checked conditional payment, class, reporting and reminder scenarios are acyclic. All 160 original phase checklist IDs survive. The revised roadmap has 82 agent checks, 87 human scenarios and 66 PRD matrix rows. Local links and checklist anchors were validated. These checks establish planning readiness only.
 
 | Area | Verified evidence | How the next agent should use it |
 |---|---|---|
@@ -17,8 +33,8 @@ Use this file to recover state between sessions. Verify claims against the [PRD]
 | Identity/roles | `routes/api/auth.php`, `config/auth.php`, `app/Models/User.php`, `app/Enums/Auth/UserRole.php`, admin registration controller and seeder. JWT currently carries role / User has no gym association. Admin and user are the only enum values. | Extend existing auth safely. Do not equate starter admins with platform admins. The starter register-admin endpoint is privileged and issues credentials according to its existing contract. It is not trainee signup or gym provisioning. |
 | Browser access | `routes/web.php`, `app/Http/Controllers/Web/AuthController.php`, `resources/views/auth/login.blade.php`, `app/Providers/MonitoringServiceProvider.php`. | Reuse session auth, CSRF and role controls. Default post-login destination is Pulse. The Pulse gate allows admins and an explicit local opt-in. No gym/desk/platform management screens were found. |
 | Contracts and OTP | `routes/api.php` loads auth and health; `bootstrap/app.php`, API response concern, UserResource, Scramble header extension, locale/tracing middleware and rate limit config are present. `app/Services/Auth/OtpService.php` and its notification handle hashed, purpose-bound email codes for verify/reset. | Preserve named guard/limit behavior and explicit public fields. Add versioned endpoints per slice. Login OTP and phone delivery are new uses. Require approved proof to bind a prior walk-in. |
-| Schema / settings | `database/migrations`, `database/settings`, `app/Settings/BusinessSettings.php`, user factory and seeder. Starter infrastructure covers users/role, OTP, jobs/cache, settings and Pulse. Business settings class has no domain properties. | Introduce reversible, tenant-scoped records where first consumed. A global setting cannot be assumed safe for gym-specific business limits. Existing data migration policy is open. |
-| Runtime scaffolding | `compose.yml` defines app/web, MySQL 8, Redis 7, worker and scheduler. `routes/console.php` has no business schedules. `.env.example` selects database cache/queue and local files. `config/filesystems.php` defines an S3 disk. | Configure and verify the PRD Redis cache/queue behavior as slices consume it. An S3 configuration entry is not an operational private bucket or an approved upload flow. |
+| Schema / settings | `database/migrations`, `database/settings`, `app/Settings/BusinessSettings.php`, user factory and seeder. Starter infrastructure covers users/role, OTP, jobs/cache, settings and Pulse. Business settings class has no domain properties. | Introduce reversible, tenant-scoped records where first consumed. A global setting cannot be assumed safe for gym-specific business limits. U06 confirms a fresh production installation. Populated disposable fixtures remain useful for migration/rollback regressions. |
+| Runtime scaffolding | `compose.yml` defines app/web, MySQL 8, Redis 7, worker and scheduler. `routes/console.php` has no business schedules. `.env.example` selects database cache/queue and local files. `config/filesystems.php` defines an S3 disk. | Configure and verify the PRD Redis cache/queue behavior as slices consume it. An S3 configuration entry is not an operational private bucket or an approved upload flow. The Flysystem S3 adapter is suggested by Laravel and absent from the locked packages. |
 | Testing and clients | `tests/Feature` includes admin registration, web/JWT auth, verification/reset, localization, rate limiting and monitoring. `phpunit.xml` selects SQLite memory, array cache and sync queue. Vite/Tailwind assets exist. No Flutter project or gym business feature files were found. | Start from those tests. Supplement SQLite/fakes for locking, Redis, device, storage and gateway evidence. Flutter is delivered externally under U02. |
 | Project rules | `AGENTS.md` and `docs/Rules.md` are present. No `.ai/rules` directory was found at this baseline. | Recheck scoped rules in each future checkout. Do not create architecture layers or change deployment merely because a phase is planned. |
 
@@ -37,8 +53,8 @@ No implementation entries. For each completed **or interrupted** phase, append o
 
 - **U01 — Laravel 13 and JWT. Confirmed by user, 2026-12-02.** Asked whether to retain or change the template stack. User chose “Keep Laravel 13 and JWT.” Use the existing JWT guard for tenant-bound APIs and the web guard for Blade. This preserves the template’s guard behavior and test contracts and changes the technology references in PRD §§2/5/6/8. Affects auth, migration, Flutter contract and every protected endpoint. Evidence: `composer.lock`, `config/auth.php`, `routes/api/auth.php`, `bootstrap/app.php` and `docs/Rules.md`.
 - **U02 — Deliver Blade plus APIs here. Flutter is external. Confirmed by user, 2026-12-02.** The user confirmed that this team builds the Blade portals and hands Flutter development to another developer. This repository owns the platform/owner/desk portals, web scanner, REST services and API handoff for trainer/member clients. The external developer implements Flutter on iOS/Android. API verification and device acceptance are separately recorded. Applies to P1–26 and release sign-off.
-- **U04 — Enterprise branches are separate gym tenants with shared billing. Confirmed by user, 2026-12-02.** The chosen separation keeps branch operational records scoped to a gym tenant while the organization shares its subscription. Affects P1–5, tenant context, attendance/cache keys, sessions, assigned members, reporting and billing counts. Cross-branch privileges still need explicit rules. No implementing schema exists yet.
-- **Roadmap organization — planning choice.** The 26 vertical slices and incremental expansion of `me`, availability and trainer accountability are dependency/verification choices. No specific design for provider SDKs, accounting policies or unapproved business rules follows from that ordering.
+- **U04 — Enterprise branches are separate gym tenants with shared billing. Confirmed by user, 2026-12-02.** The chosen separation keeps branch operational records scoped to a gym tenant while the organization shares its subscription. Affects P1–5, tenant context, attendance/cache keys, sessions, assigned members, reporting and billing counts. U10 settles sibling creation and owner facility rights. Staff/member mobility and multi-gym identity remain open. No implementing schema exists yet.
+- **Roadmap organization — technical decision after the audit.** Insert P4a after staffing to deliver an independent open-shift sale and close before reception takes money. Keep P20 for detailed reconciliation and preserve the published P1–P26 IDs. Reuse one seat inventory and one trainer-accountability contract across slices.
 
 ## Approved exceptions and pattern deviations
 
@@ -48,39 +64,51 @@ No exception to `docs/Rules.md` or the template's architecture was approved duri
 
 - **U03 — Trial starts when the owner accepts a SuperAdmin invitation. Confirmed by user, 2026-12-02.** This establishes the actor and exact business event starting the PRD’s 14 days. Sending the invite alone does not consume trial time. Use in P1 onboarding, P2 notices and P26 counts.
 - **U05 — Apply the tier selected at signup during the trial. Confirmed by user, 2026-12-02.** The user selected “Use the tier chosen at signup.” The accepted registration must carry that tier’s entitlements into member/trainer/location enforcement in P1–5. Avoid assigning Starter or unlimited privileges implicitly.
-- U01, U02 and U04 above are also confirmed user decisions. The PRD remains the source for durations, seat limits, role permissions and other explicit behavior. PRD examples (money, splits, schedule times, freeze allowances) do not establish defaults. No answers beyond U01–U05 have been inferred.
+The user reconfirmed U01–U05 during the independent audit on 2026-12-02 and gave the following answers. The [audit decision record](Implementation-Plan-Audit.md#decisions-the-user-confirmed-during-this-audit) contains the reviewed scope. All entries below were confirmed by the user on that date.
+
+- **U06 — Fresh deployment and initial authority.** There are no existing accounts to migrate. An authorized deployment operator privately provisions the named first SuperAdmin. P1 exercises the fresh path and retains starter auth/Pulse regression checks.
+- **U07 — Owner invitation lifecycle.** Email a single-use invitation valid for 48 hours. Reissue invalidates the old link. After authentication by the accepting owner, repeat acceptance returns the existing outcome and creates no additional gym or trial. Applies to P1.
+- **U08 — Trial clock.** End the trial exactly 14 × 24 hours (336 hours) after acceptance. Display the instant in the gym’s local time. Applies to P1, P2 and P26 trial metrics.
+- **U09 — Existing invitation address.** Refuse new-owner onboarding if the email already belongs to an account at issue or acceptance. The original authenticated repeat in U07 remains valid. Later branch access is managed separately.
+- **U10 — Branch authority.** SuperAdmin creates Enterprise siblings. An owner manages only assigned gyms. Shared billing grants no additional access. Applies to P3 and downstream authorization.
+- **U11 — Reception payments.** Every collection at reception needs an open shift, including memberships, credits and desk-held class seats. P4a owns the first usable receipt/close, P5/P11/P13 and any desk-paid P24 flow consume it, and P20 extends reporting. Tender, refund and correction rules still need D18.
+- **U12 — Non-photo documents.** The §2 document reference requires storage capability only. Verify private storage at P18. There is no non-photo document workflow or provisional P3 delivery.
+
+These decisions supersede the earlier pending questions about legacy mapping, first SuperAdmin, owner invitations, sibling creation, standalone desk receipts and non-photo documents. The PRD remains authoritative for explicit requirements and illustrative examples.
 
 ## Open decisions requiring user consultation
 
-Each item is a question for the product owner. All are **open for the listed details**. Each entry identifies the affected slices. Resolve only the needed part before proceeding. Record the chosen alternative, reason (or “reason not stated” when appropriate), date, approver and scope here and update the affected plan/UAT. An integration may additionally require a test account or hardware. Approval of a policy and availability of a provider are separate facts.
+Status describes the policy fragment only. Confirmed portions are referenced by U-ID. Each remaining question gates its named behavior, while technical design, other capabilities and human UAT retain their separate states. Record future answers with approver, date, rationale and affected checks.
 
-### D03 — Tenant, facility and legacy data
+<a id="d03--tenant-facility-and-legacy-data"></a>
 
-**Affected phases:** 1, 3–10, 20–26. **Status:** Pending clarification.
+### D03 — Tenant and facility access
 
-U04 establishes separate gym tenants under shared Enterprise billing. Decide how a person authorized at several gym tenants selects one, whether memberships or staff travel, and which owner may create or manage sibling tenants. Specify branding/capacity fields, gym-code issuance and source of opening facility data. Confirm how existing admin/user rows acquire platform or tenant privileges and how the first SuperAdmin is established without promoting all starter admins. Separate tenant IDs must remain meaningful in every data path.
+**Confirmed** U04/U06/U10. **Open scope** P3 facility settings, branch selection and code supply, P4–6 identity/assignment consumers, and later cross-branch access only where used.
+
+A first gym, private bootstrap, sibling creation and owner facility rights are settled. For P3 specify branding/capacity fields, the issuer and permitted sharing of a gym code, and how an authorized owner selects an assigned facility. Decide staff/member mobility and assignment or removal of multi-gym access. Verify selections against distinct tenants under the shared bill.
 
 ### D04 — Trial, quotas and collections
 
-**Affected phases:** 1–6, 26. **Status:** Pending clarification.
+**Confirmed** U03/U05/U07/U08/U09 for initial onboarding. **Open scope** P2 billing, P3 changed-tier limits, P4 trainer counts, P5–6 member activations, P26 approved metrics and later pathways subject to subscription restrictions.
 
-U03/U05 settle the trial trigger and tier. Specify invite delivery, expiry/reissue, duplicate acceptance and timezone for the 14-day end. Define conversion pricing/currency/gateway, payer for shared Enterprise billing, owner-visible status, active-member/trainer counts and downgrade when over cap. Select immediate lock or timed grace, affected roles/operations, notices, recovery and repeat trials. Immediate lock interrupts operations. Grace preserves them while collection is retried. Agree on a testable transition table.
+Specify pricing, currency, payer, provider, trial conversion or repeat trials, status visible to the owner, countable member/trainer states and downgrade over cap. Choose immediate lock or timed grace, notice and recovery. Provide a per-operation table covering already-open visits, offline reconciliation, queued messages and pending settlements as their producers arrive.
 
 ### D05 — Roles and identity
 
-**Affected phases:** 1, 4–7. **Status:** Pending clarification.
+**Confirmed** U06/U07/U09 for initial authority and owner-address conflicts. **Open scope** staff onboarding/revocation in P4, profile/linking in P5, P6 identity/recovery, P7 scanner authentication, P10 biography editing and trainer discovery in P14–16.
 
-Decide legacy-account mapping, invitation and revocation, member/staff uniqueness across gyms, desk/owner/trainer landing scopes and role combinations. Specify login combinations for email/phone and password/OTP, OTP channel/provider, member identity proof/linking and profile-edit permissions. Existing OTPs are for email verification/reset. Confirm that login/register can bootstrap without a bearer token despite §6’s blanket header rule, and which new routes require it. Define tenant binding for JWT and the browser scanner. Avoid sharing credentials between portals and devices.
+Decide whether one person has a shared identity or gym-specific identities, role combinations, gym selection, staff credentials, revocation and proof for walk-in linking. Give the same-person/two-gym example through register, verify/reset, login, refresh, logout and loss of assignment. Specify permitted email/phone and password/OTP combinations, channels, public/protected routes and browser scanner authorization. Identify who can edit profiles/bios and who can discover assigned trainees. P1’s new-owner path is settled.
 
 ### D06 — Membership and assignments
 
-**Affected phases:** 3, 5–8, 11. **Status:** Pending clarification.
+**Open scope** P5–8, P11 and P23 for membership, assignment, visit charging and passage outcomes. P20 consumes the approved source for membership receipts.
 
-Who defines plans, assigns trainers, changes profiles/photos and freezes or renews plans? Specify overlapping subscriptions, calendar-month boundaries, freeze allowance and whether expiry moves, activation/payment proof, visit depletion and re-entry, eligibility on exit after expiry/freeze, and counts on reactivation. A profile may exist without an active subscription. Specify no-membership/no-trainer responses and member photo origin/visibility. Example durations are required options. The quoted freeze allowance is illustrative.
+Who defines plans, assigns trainers, changes profiles/photos and freezes or renews plans? Specify overlapping subscriptions, calendar-month boundaries, freeze allowance and whether expiry moves, activation/payment proof, visit depletion and re-entry, eligibility on exit after expiry/freeze, and counts on reactivation. A profile may exist without an active subscription. Specify no-membership/no-trainer responses and member photo origin/visibility. Example durations are required options. The quoted freeze allowance is illustrative. Specify the last paid visit and manual passage after relay failure. U11 applies whenever activation/renewal collects money at reception.
 
 ### D07 — QR issuance and replay
 
-**Affected phases:** 7, 9, 23. **Status:** Pending clarification.
+**Affected phases:** 7, with the approved signing contract consumed by 9 and 23. **Status:** Pending clarification.
 
 §4.1 describes device generation and §6.2 server issuance. Choose an authoritative signing flow, device binding and allowed time skew. Define same-window screenshot/replay behavior versus a legitimate fast exit; 30-second expiry alone cannot prevent a live screenshot. Specify scanner/operator credentials, reaction to stale/invalid codes and duplicate keys for retried reads. Recommend a server-issued short-lived payload if the Flutter client can obtain it on demand.
 
@@ -88,7 +116,7 @@ Who defines plans, assigns trainers, changes profiles/photos and freezes or rene
 
 **Affected phases:** 3, 7–9. **Status:** Pending clarification.
 
-Two Redis key spellings occur in §4.1. Select one tenant/branch-scoped key (routine technical choice once scope is known). Agree on hot/cache miss/stale behavior including no-DB reads, measurement of sub-millisecond API vs <2 ms Redis example, percentile, load, network boundary and recovery. Define fractional bands 40–41/75–76, zero capacity, time zones, four-week hourly average (time-weighted headcount or sampled averages), missing hours and freshness. Define automatic-exit event time for history.
+Two Redis key spellings occur in §4.1. Select one tenant/branch-scoped key (routine technical choice once scope is known). Agree on hot/cache miss/stale behavior including no-DB reads, measurement of sub-millisecond API vs <2 ms Redis example, percentile, load, network boundary and recovery. Define fractional bands 40–41/75–76, zero capacity, time zones, four-week hourly average (time-weighted headcount or sampled averages), missing hours and freshness. Define automatic-exit event time for history. Provide a numerical four-week fixture and define the SQL budget of the complete protected request with auth, limits, history and serialization. Benchmark Redis separately. Cache recovery must preserve live counts on a write after expiry and during offline replay.
 
 ### D09 — Offline authority
 
@@ -98,21 +126,21 @@ Choose capture-only versus permitted provisional door access. Define how stale s
 
 ### D10 — Session lifecycle
 
-**Affected phases:** 10–13, 21. **Status:** Pending clarification.
+**Affected phases:** 10–13 and 21 where host changes affect qualifying service. **Status:** Pending clarification.
 
-Define who may see schedules/bios, how trainers and rooms are identified, edit/cancel/overlap rules after bookings, class eligibility, facility timezone, exact two-hour cutoff and response for a repeat booking. Specify how open screens learn a seat reopened, including freshness target. The ban on background polling/WebSockets concerns occupancy. It does not select a sessions transport.
+Define who may see schedules/bios, how trainers and rooms are identified, edit/cancel/overlap rules after bookings, class eligibility, facility timezone, exact two-hour cutoff and response for a repeat booking. Specify how open screens learn a seat reopened, including freshness target. The ban on background polling/WebSockets concerns occupancy. It does not select a sessions transport. Identify the permitted editor and production source for trainer bio and room. Specify allowed host changes and resulting seats, credits, card settlement/refunds and member feedback after reservations or holds exist.
 
 ### D11 — Credits and online payments
 
-**Affected phases:** 5, 10–13, 20–22, 24. **Status:** Pending clarification.
+**Affected phases:** 5 and 10–13 for entitlement/pricing/settlement, then 20–22 and 24 where the approved tender is used. **Status:** Pending clarification.
 
 Define included class passes and how credits are earned/bought, expire and are restored. Select gateway, currency/tax, source of truth, seat hold while paying, late callback and customer refund/cancellation rules. Authorize payment flow/tests including last-seat collision. Reserving before payment reduces paid-but-full cases. It temporarily removes a seat. Agree receipt visibility and reporting ownership.
 
 ### D12 — Pay at desk
 
-**Affected phases:** 13, 20. **Status:** Pending clarification.
+**Confirmed** U11 requires an open shift at reception. **Open scope** P13 method, actor, cutoff and settlement details and P20 reporting attribution.
 
-§4.2 requires desk holds but §6.3 lists only included/credit/online. Approve the method value/contract, who confirms it, cash/card evidence and handling of requests at/inside 30 minutes and at the two-hour cancellation cutoff. Determine how MVP payments work before shift reconciliation (e.g. Standalone receipt later attributable to a shift). If an open drawer is mandatory, move P20 ahead of P13 and remove the receipt dependency on P13 before proceeding.
+Approve the fourth booking method, who may confirm, how the 30-minute expiry interacts with the two-hour cancellation cutoff, near-start requests and late tender. Creating the tentative hold is distinct from taking payment. At collection the shift must be open. No-shift refusal and retry must preserve the hold deadline, inventory and receipt integrity.
 
 ### D13 — Programming content
 
@@ -122,7 +150,7 @@ Clarify shared master exercise library vs §7 gym-owned exercises/foods, content
 
 ### D14 — Daily accountability
 
-**Affected phases:** 16–17, 19. **Status:** Pending clarification.
+**Affected phases:** 16–17 and 19 for check-in state. **Status:** Pending clarification.
 
 Define local day and week, edit/backfill/multiple submissions, required values, rating on rest days, calorie bounds, note length, partial/completed/missed classification, unassigned days and assignment history visibility. Define who reads trainer feedback and whether a plan adjustment means an annotation or changes the active plan. These choices change calendar colors and compliance totals.
 
@@ -134,9 +162,9 @@ Approve weight unit conversion/rounding, supported circumference units, plausibl
 
 ### D16 — Photo interval and storage contract
 
-**Affected phases:** 18. **Status:** Pending clarification.
+**Affected phases:** 18 photo intake and external viewer. **Status:** Pending clarification.
 
-§§6.4/9.6 specify a rolling seven-day database limit, §4.3 allows biweekly. Is seven days universal or may a gym choose a stricter interval? Specify pose completeness, replacement/deletion and retry quotas. Choose client-to-storage pre-sign/finalize or server-validated multipart with a secure storage flow. Reconcile §9.6 validation before issuing keys with verifying actual bytes after upload. Confirm exact byte/pixel units, retention, link lifetime, reading permissions and S3 policy/provider.
+§§6.4/9.6 specify a rolling seven-day database limit, §4.3 allows biweekly. Is seven days universal or may a gym choose a stricter interval? Specify pose completeness, replacement/deletion and retry quotas. Choose client-to-storage pre-sign/finalize or server-validated multipart with a secure storage flow. Reconcile §9.6 validation before issuing keys with verifying actual bytes after upload. Confirm exact byte/pixel units, retention, link lifetime, reading permissions and S3 policy/provider. Agree what can be bounded before transfer, how actual bytes are validated, what incomplete objects may be read, and the disposition of issued links after trainer removal. A client size declaration alone cannot prove the file’s size.
 
 ### D17 — Push reminders
 
@@ -146,9 +174,9 @@ Approve opt-in/out surface, timezone, schedule (8 PM is illustrative), quiet/com
 
 ### D18 — Cash accounting
 
-**Affected phases:** 13, 20, 22, 24. **Status:** Pending clarification.
+**Confirmed** U11. **Open scope** P4a initial till rules, P5/P11/P13 desk collections, P20 reconciliation, P22 reporting and P24 if reception takes store payments.
 
-Who may open/operate/close another shift, post a payout, correct or reopen a closed shift? Decide permissible concurrent/overnight shifts, rounding/currency, returns and source for card totals including online vs desk and historical receipts. Define how membership/PT/product payments link to the business event. Mixed tenders or reversals affect both the drawer and P&L.
+For P4a settle permitted operators, opening float, tender, currency/rounding and close procedure for one counter sale. For later reporting define owner actions on another clerk’s shift, overlapping/overnight shifts, payouts, corrections/reopening, card sources and returns. Specify receipt attribution, close/post outcomes and reconciliation for each new sale. Reuse U11 for every desk collection.
 
 ### D19 — Payroll basis
 
@@ -166,7 +194,7 @@ Define report set, cash vs accrual recognition, income/cost sources (including e
 
 **Affected phases:** 23. **Status:** Pending clarification.
 
-Obtain supported device, webhook direction/spec, trust model, acknowledgement/retry semantics, physical operating constraints, outage/manual operation and authorized configuration role. Device-initiated decisions and server-command relays have different failure behavior. Test on an approved safe setup before onsite acceptance.
+Obtain supported device, webhook direction/spec, trust model, acknowledgement/retry semantics, physical operating constraints, outage/manual operation and authorized configuration role. Device-initiated decisions and server-command relays have different failure behavior. Test on an approved safe setup before onsite acceptance. Give expected attendance, restricted visits and live occupancy for failed opening, confirmed manual passage and repeated acknowledgement.
 
 ### D22 — Store
 
@@ -188,15 +216,21 @@ Choose metrics, dimensions, time windows, audiences and definitions (e.g. Trial 
 
 ### D25 — Objects and stack boundaries
 
-**Affected phases:** 1, 3, 18 and release. **Status:** Pending clarification.
+**Confirmed** U12 for documents. **Open scope** P18 storage provider/integration and representative database/provider environments for slices whose verification depends on them.
 
-§2 mentions documents in object storage without a document workflow. Specify document types, owner, readers, retention, entry point and acceptance criteria, or explicitly confirm infrastructure-only scope. Assign a complete business slice or amend an existing one when confirmed. Identify the approved external services. Obtain required permission before changing dependencies or introducing base directories. Verify the target database with the project owner where database-specific behavior matters. Compose MySQL is an available PRD option. That does not establish production deployment.
+Non-photo documents need only storage capability. P18 verifies private storage with the first photo workflow. Select the approved integration/test environment and obtain the required approval before changing dependencies. Compose MySQL is an available PRD option. Verify the intended database where locking or database-specific behavior matters.
 
 ### D26 — Mobile contract and performance
 
-**Affected phases:** 6–8, 10–19 and release. **Status:** Pending clarification.
+**Open scope** external acceptance/handoff in P6–8, P10–19 and P24, the P8 response envelope, device performance and release sign-off.
 
 §6.2 shows bare top-level occupancy fields, while Rules.md requires a data envelope. Recommend the standard envelope with the listed fields inside data and confirm with the user/client before freezing the contract. Specify the boundary for Flutter’s 60fps target, test device set, mobile UAT owner and delivery/sign-off process. Keep the documentation export aligned with working APIs and each platform’s observed result.
+
+### D27 — Release scope
+
+**Open scope** MVP and growth acceptance. This is a milestone decision. P2 conversion, P19 reminder delivery, P22 owner reporting, P26 metrics and external client evidence are subject to this milestone choice.
+
+The PRD requires paid SaaS billing, owner P&L, platform metrics and optional reminders without assigning every capability to a launch checkpoint. Ask the release owner which must pass at MVP and which external evidence is required. Include P4a in any milestone taking reception payments. Record the agreed scope and run the applicable F2–F8 journeys at each milestone. P1 onboarding can start once explicitly authorized.
 
 ## Known issues, conflicts and technical debt
 
@@ -211,16 +245,16 @@ These are planning findings. No runtime defect or test failure is claimed.
 | Desk payment missing from booking methods / included/credits named without policy / photo transport/cadence conflict. | Resolve D11/D12 before desk sales and D16 before uploads. Preserve individual requirement rows and update verified API export. |
 | No operational evidence for an S3 policy, FCM, payments, SaaS billing, relay or WhatsApp gateway. | Acquire approved sandbox resources during P2/P12/P18/P19/P23/P25. Do not record successful delivery from configuration alone. |
 | No installed Composer dependencies in the planning checkout. | No runtime tests or API exports were run. Establish the suite baseline before coding and verify installed versions and deployment settings. |
-| MVP diagram mentions object documents and §8 growth names several features without workflows. | D25 gates any non-photo document scope. D21–D23 require approved acceptance examples before implementation. |
+| Growth integrations have incomplete business specifications. | D21–D23 gate only their device/store/messaging paths. U12 settles non-photo document scope. |
 | Device UI and delivered-client performance depend on an external developer. | Keep device UAT pending until evidence is supplied. Do not mark product readiness based on backend-only evidence. |
 
 ## Cross-phase dependencies
 
-- **Tenant/organization identity.** P1 establishes a single current gym per tenant operation. P2 bills the shared account. P3 enforces one location on Starter/Growth and separate gym tenants for Enterprise. P4/5 enforce trainer/member limits on every state transition that consumes a slot. P26 must choose whether each global metric counts billing accounts or gym tenants.
+- **Tenant and tier.** P1 sets initial tier rights. P2 changes them and supplies billing-state restrictions as available. P3 enforces location caps and U10 sibling rights. P4/P5 count trainers/members at D04-approved transitions. P26 distinguishes organizations from gym tenants.
 - **Who may see whom.** P4’s staff and P5’s member/assignment records drive P6 identity, P7 eligibility and P14–18 assigned-member reads. Recheck assignment/role changes for existing JWTs, cached resources, background work and photo access. Shared billing alone cannot authorize cross-branch access.
 - **Attendance.** P7’s permanent event history backs P8’s Redis count, hourly series and automatic checkouts, P9’s replay and P23’s relay. Keep a single event identity across recovery and distinguish a retry from a real exit. A failed relay can require a separate operator outcome.
-- **Class money and inventory.** P10 defines the session. P11 owns seat accounting. P12 and P13 add payment-specific confirmation to the same inventory. D12 must establish a viable payment record before P13 can ship ahead of P20. If open-shift settlement is mandatory, revise both dependencies with the user before P13. P20 consumes receipts once, P21 uses qualifying services/PT receipts, P22 uses agreed financial sources and P24 extends them for merchandise.
-- **Trainer/mobile reads.** P14 and P15 each deliver a complete assigned reference plan. P16 introduces the real calendar/history endpoint. P17 and P18 add series/gallery to it while preserving existing consumers. P19 depends on identity, consent and reflection state. Export the actual API at each delivery.
+- **Reception and class money.** P4 → P4a open/collect/close. P4a precedes every desk collection in P5/P11/P13 and any desk-funded P24 order. Profile registration and non-desk funding are independent of the drawer. P10 → P11 shared inventory → P12/P13 payment-specific confirmation. The later method reruns mixed last-seat and host-change outcomes. P20 extends P4a reporting and reconciles available receipts. P21/P22 consume agreed earnings and financial sources. No future class receipt is needed to open and use the first drawer.
+- **Trainer/mobile reads.** The first of P14–16 supplies normal trainer selection from P5 assignments. P14 and P15 each deliver a complete assigned reference plan. P16 introduces the real calendar/history endpoint. P17 and P18 add series/gallery to it while preserving existing consumers. P19 depends on identity, consent and reflection state. Export the actual API at each delivery.
 - **Integrations and delivery.** P23 needs the attendance decision and offline policy. P24 needs the approved payment/fulfillment route. P25 depends on the event that the user chooses. P26 uses subscription/health sources. Global financial visibility is limited to SaaS. A later report, chart or physical device is never a substitute for the earlier slice’s own working path.
 
 ## Handoff notes and maintenance
@@ -229,4 +263,4 @@ These are planning findings. No runtime defect or test failure is claimed.
 2. Ask the user when different interpretations change behavior, permissions, financial outcomes, acceptance criteria or business-impacting architecture. Explain options, implications and a recommendation when appropriate. Record the actual answer and update the affected phase, matrix and UAT. An unanswered prompt or a recommended option is not approval.
 3. Update this memory **after every phase, before ending an incomplete session, on any significant decision or new blocker, on user approval/clarification, and before a handoff or context switch**. Sync current state and status in the plan, completion evidence and user UAT independently.
 4. Keep entries compact and factual. Mark superseded decisions with replacement ID, date and affected state. Investigate disagreements among code, PRD, Rules.md and decisions. Pause the disputed path, keep independent work moving and retain history. Preserve approved pattern exceptions unless explicitly superseded.
-5. Next agent should start with D03–D05 details for P1 and existing auth/web/role tests. No code changes, deployment, dependency installation, tests, migrations, feature sign-off or external delivery occurred during this planning task.
+5. Next agent waits for explicit P1 authorization. At execution, inspect starter auth, mail, role, session and tenant boundaries, confirm available dependencies and establish the test baseline. Start with the privately provisioned SuperAdmin and the P1 checklists. Record verification and human UAT independently.
