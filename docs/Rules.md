@@ -1,0 +1,51 @@
+# Laravel Starter Kit coding rules
+
+Read the closest implementation and its feature tests before changing a feature. Preserve the public contract and follow the conventions of that part of the application.
+
+## Architecture and function design
+
+- Keep Laravel's layer-based directories. Group API controllers, services, and notifications by feature within their respective layers. Keep browser controllers under `app/Http/Controllers/Web`.
+- Organize Form Requests by transport and then feature. Use `app/Http/Requests/Api/<Feature>` for API requests and `app/Http/Requests/Web/<Feature>` for browser requests. Match PHP namespaces and controller imports to those paths, for example `App\Http\Requests\Api\Auth\LoginRequest` and `App\Http\Requests\Web\Auth\LoginRequest`.
+- Keep controllers focused on validated input, workflow coordination, and responses. Never put application-specific business rules in controllers. Put those rules and stateful workflows in focused classes under `app/Services/<Domain>` and inject services using typed constructor property promotion. Keep simple Eloquent operations direct. Avoid repositories, DTOs, Action classes, or a generic service layer for operations that already fit Laravel's primitives.
+- Allow authentication controllers to coordinate built-in guard and model operations directly when there is no application-specific business logic. Delegate OTP generation, reuse prevention, verification, and delivery to `OtpService`.
+- Split a function that performs distinct steps into well-named, single-purpose methods. Keep a high-level method that calls those steps in order and makes the workflow readable without opening each helper. Leave straightforward operations inline.
+- Name classes and methods for the feature or behavior they own. Use explicit parameter and return types, and use PHPDoc for array shapes or types PHP cannot express. Put backed enums under `app/Enums/<Domain>` and use uppercase snake-case case names.
+
+## Routes, validation, and access control
+
+- Define API routes as explicit HTTP verb and controller mappings in `routes/api/<feature>.php` and load each feature file from `routes/api.php`. Group related actions in a feature controller. Use `HealthController` as the example for a standalone invokable endpoint.
+- Put guard, role, and throttle middleware on routes or route groups. Use `auth:api` for JWT-protected endpoints and `auth:web` or `guest:web` for browser session routes. Keep JWT refresh outside the `auth:api` group so the JWT guard can process a refreshable token. Use named routes for browser links, form actions, and redirects.
+- Apply role restrictions after authentication with `UserRole::middleware(...)`. Use `UserRole` in role checks and assign the intended role server-side on every user creation path, including factory and seeder paths. Keep `users.role` without a database default. Treat `UserRole::USER` as a replaceable factory and test default when adapting the starter kit.
+- Define input validation in a dedicated Form Request with array-form rules. Read input through `validated()` or `safe()`. When a typed accessor is useful, use it only on a field covered by those rules. Use the shared `Password::defaults()` policy for new passwords and validate OTPs as six-digit strings to preserve leading zeroes.
+- Reuse named limiters registered in `AppServiceProvider` and configured in `config/rate_limiting.php`. Apply the feature's appropriate tier for sensitive or high-frequency operations. Keep the health probe on its independent `health` tier and preserve the rate-limit headers on a `429` response.
+
+## API contracts and localization
+
+- Always serialize API models and model collections through an explicit `JsonResource` with an allowlist of public fields, even when every current model field is public. Never return raw models or rely on their hidden attributes to define the API contract.
+- Use `RespondsWithApi` and `HttpStatus` for business API responses. Use `respondData()` for `data`, `respondDataWithMessage()` for `message` and `data`, and `respondMessage()` for message-only responses. Use `respondPaginated()` with a paginated resource collection to preserve `data`, `links`, and `meta`.
+- Use `InteractsWithJwt::respondWithToken()` for the token response, with top-level `access_token`, `token_type`, `expires_in` in seconds, and `user` serialized through `UserResource` when present. Keep the health probe's separate `status`, `checks`, and `timestamp` contract.
+- Throw `BusinessException` with a translated message and the appropriate `HttpStatus` for expected domain failures. Let `bootstrap/app.php` render API and JSON exceptions as `message` and `errors`. Preserve Laravel's field-keyed validation errors and the list of messages used by business, auth, and throttle errors. Use redirects, the session error bag, or HTML errors for browser flows as appropriate.
+- Add user-facing messages to both English and Arabic under `resources/lang/` and reference them by grouped keys such as `__('auth.invalid_otp')`. Keep API `Accept-Language` negotiation in `SetAppLocale` and read the supported languages and fallback from app configuration.
+- Preserve Scramble inference from routes, Form Requests, Resources, and response code. Use short controller docblocks and group related operations when needed. Keep shared `Accept-Language` and `Accept` parameters in `AddGlobalHeadersExtension` and derive bearer security from route middleware.
+
+## Models, persistence, and notifications
+
+- Use `#[Fillable]` to declare assignable model attributes, `#[Hidden]` for sensitive attributes, and `casts()` for dates, hashes, and enums. Store enum-backed values such as user roles and OTP purposes as strings and cast them on the model. Let the existing `User` password cast handle hashing on writes.
+- Read and write user-owned records through the owner's Eloquent relationship. Add a constrained foreign key with cascade deletion when the child record's lifetime belongs to its parent, as with OTP codes. Give app-owned schema migrations a complete `down()` method and preserve compatibility with the SQLite test database.
+- Use a `DB::transaction()` closure for writes that must succeed together. For example, consume the OTP in the same transaction that updates the password or marks the email verified.
+- Keep OTPs scoped to a user and purpose. Store only the hash, invalidate earlier unused codes for that purpose on issuance, and enforce expiry and single use. Preserve the generic response for unknown email addresses on OTP send requests and the existing timing mitigation for unknown users during OTP validation. Keep OTP delivery in `SendOtpNotification` and queue it after commit.
+
+## Configuration, browser views, and operations
+
+- Define deployment controls in `config/`, document their environment variables in `.env.example`, and read them through `config()` in application code. Use typed Spatie settings under `app/Settings` and a companion migration under `database/settings` for business values that must be editable at runtime.
+- Use Blade for server-rendered screens and the existing Vite and Tailwind entry points for shared assets. Use CSRF-protected forms for session actions. Regenerate the session on login, then invalidate it and regenerate the CSRF token on logout. Keep the starter login view self-contained so it can render without a Vite build.
+- Keep API request correlation in `RequestTracingMiddleware` and app-wide monitoring in `MonitoringServiceProvider`. Preserve the configurable `X-Request-Id` response header and shared log context. Use the existing monitoring flags, thresholds, and log channel for new monitoring behavior.
+- Keep Pulse authorization in the `viewPulse` gate and require an admin browser session except for the explicit local opt-in. Use `/up` for framework liveness and `/api/health` for dependency status.
+- When extending Docker, keep PHP-FPM, the queue worker, and the scheduler on the same application build. Run startup migrations only on the app service and serve the `public/` directory and built assets through Nginx.
+
+## Tests
+
+- Write Pest feature tests for changed behavior and its important failure cases. Exercise the real HTTP entry point and the guard used by that route. Use `RefreshDatabase` in database-backed feature files and build fixtures with factory states such as `admin()` and `unverified()`.
+- Assert the contract that matters to the caller, including status, envelope, field values or omissions, and validation errors. Verify persisted state or session and token effects when relevant. For localized behavior, send `Accept-Language` and assert the translated response.
+- Fake notification delivery when testing sends and assert the recipient and relevant payload. Use the real OTP service to arrange verification tests and Pest's time travel to exercise expiry.
+- Run the affected tests with `php artisan test --compact` and format changed PHP with `vendor/bin/pint --dirty --format agent`.
