@@ -4,10 +4,10 @@ Use this file to recover state between sessions. Verify claims against the [PRD]
 
 ## Current project state
 
-- **Implementation** — P1 through P26, including P4a, are Not Started. No completed or in-progress phases. P1 is planning-ready for a fresh deployment and awaits explicit user authorization to begin.
-- **Automated and integration verification** — no application tests, migrations, runtime benchmarks, exports or provider checks have been run for the planned slices. Establish the starter baseline at execution.
-- **Human acceptance** — all phase UAT, external Flutter/hardware evidence and release sign-offs are pending. Record actual confirmer, date and scenario independently of agent verification.
-- **Business decisions** — U01–U12 are confirmed. D03–D27 retain open fragments only for their named capabilities. The 2 December 2026 approval covers documentation corrections. The next action is to await authorization for P1, then use its fresh-install invitation checklist.
+- **Implementation** — **P1 is In Progress** (implemented end-to-end on branch `main` after commit `67a7b0d`; P2–P26 including P4a remain Not Started). P1 code, migrations, Blade portals, tenant boundary, and automated tests are complete.
+- **Automated and integration verification** — Starter suite (48 tests) and P1 suite (18 tests) pass together: **66 passed, 435 assertions** (`php artisan test --compact`), `vendor/bin/pint --dirty --format agent` passed, and `npm run build` passed. Mailpit SMTP + `queue:work database` verified committed send, transient retry recovery, and rolled-back suppression. Real **Redis worker** execution for `P1-A4` remains open because Docker Desktop daemon did not start on this Windows host and Laragon PHP 8.3 lacks `phpredis` (`predis/predis` not in `composer.lock`).
+- **Human acceptance** — All P1 human scenarios (`P1-U1`–`P1-U5`) and P2–P26 UAT, external Flutter/hardware evidence, and release sign-offs remain pending.
+- **Business decisions** — U01–U12 are confirmed. D03–D27 retain open fragments only for their named capabilities. No new dependencies or unapproved exceptions were introduced in P1. Next action: complete P1-A4 against Docker Compose Redis worker + Mailpit and run `P1-U1`–`P1-U5` acceptance.
 
 ### Documentation correction review
 
@@ -40,7 +40,36 @@ The documentation re-audit on 2026-12-02 found 27 slices and 55 required depende
 
 ## Phase implementation history
 
-No implementation entries. For each completed **or interrupted** phase, append or update one dated record using the following fields. Never replace pending evidence with a prediction.
+### Phase 1 — Open a gym on a 14-day trial (2026-12-02)
+
+- **Identity and status** — Phase 1 (`P1`), 2026-12-02, implementing agent on branch `main` (base `67a7b0d`). Agent state: **In Progress** (`P1-A1`, `P1-A2`, `P1-A3`, `G1`–`G4` passed; `P1-A4` partial — Mailpit + `database` queue verified, real Redis worker run pending Docker/`phpredis`). Next concrete step: run `P1-A4` with `queue:work redis` under Docker Compose (`app`/`worker`/`redis`) + Mailpit, then obtain user sign-off on `P1-U1`–`P1-U5`.
+- **Business behavior** —
+  - Private deployment bootstrap via `php artisan gms:provision-super-admin` provisions a verified `UserRole::SUPER_ADMIN` (`gym_id = null`), refusing duplicate emails and never elevating existing accounts. `DatabaseSeeder` and `POST /api/auth/register-admin` remain `UserRole::ADMIN` with zero SuperAdmin privilege.
+  - Authenticated `SUPER_ADMIN` signs in via `/login` -> redirects to `/platform/gyms` (SaaS metadata directory + search) and `/platform/invitations` (issue & reissue 48-hour single-use owner invitations). Issuing starts no trial and refuses emails already registered in `users`. Reissue supersedes prior pending links (`SUPERSEDED`).
+  - Invited owner opens `/invitations/{token}`, enters gym name, owner name, timezone (`timezone:all`), password, and signup tier (`starter`: 150/3/1, `growth`: 500/10/1, `enterprise`: unlimited/unlimited/multi-branch).
+  - Atomic acceptance (`GymOnboardingService::accept`) claims the pending row conditionally inside `DB::transaction()`, checks email conflicts at acceptance (`409`), creates 1 `BillingAccount`, 1 `Gym`, and 1 `User` (`UserRole::OWNER`, `gym_id`), sets `trial_starts_at` (UTC) and `trial_ends_at = +336h` (UTC), displays local times in `$gym->timezone`, logs in the owner (`web` guard + session regeneration), and redirects to `/owner/gyms/{gym}`.
+  - Authenticated replay by the accepting owner returns the existing gym/trial without duplicates; unauthenticated/foreign replay returns `410` without disclosing gym/owner/trial data. Expired (`>= 48h`) and superseded links return `410`.
+- **Change map** —
+  - Enums: `app/Enums/Auth/UserRole.php` (`SUPER_ADMIN`, `OWNER`, preserving `ADMIN`/`USER`), `app/Enums/Billing/SubscriptionTier.php`, `app/Enums/Onboarding/OwnerInvitationStatus.php`, `app/Enums/Http/HttpStatus.php` (`GONE = 410`).
+  - Migrations: `create_billing_accounts_table`, `create_gyms_table`, `create_owner_invitations_table`, `add_gym_id_to_users_table` (all with reversible `down()`).
+  - Models & Factories: `BillingAccount`, `Gym`, `OwnerInvitation`, `User` (`gym_id`, `gym()`), `BelongsToGym` trait, plus factories.
+  - Tenancy & Auth: `TenantContext` singleton + `Queue::before`/`after`/`failing` context reset in `AppServiceProvider`; `IdentifyTenant` (`'tenant'` middleware alias in `bootstrap/app.php`); `AuthController` role-based redirect; `MonitoringServiceProvider` `viewPulse` allows `ADMIN` and `SUPER_ADMIN` only.
+  - Onboarding & Portals: `OwnerInvitationNotification` (`ShouldQueue`, `afterCommit`, `$tries = 3`, `$backoff = 1`), `OwnerInvitationService`, `GymOnboardingService`, `ProvisionSuperAdmin`, Form Requests under `Web/Platform/` and `Web/Onboarding/`, Controllers under `Web/Platform/`, `Web/Onboarding/`, `Web/Owner/`, routes in `routes/web.php`, EN/AR translations (`onboarding.php`, `billing.php`, `tenancy.php`), Tailwind v4 Blade views (`layouts/portal.blade.php`, `platform/gyms/index`, `platform/invitations/index`, `onboarding/accept`, `onboarding/invitation-invalid`, `owner/gyms/show`).
+  - Dependencies: none added (`composer.json`, `composer.lock`, `package.json` unchanged). `UserResource` and JWT claims unchanged.
+- **Verification** —
+  - Baseline: `composer install --no-interaction`, `php artisan test --compact` -> **48 passed (202 assertions)** on SQLite `:memory:`.
+  - Final automated suite after Pint: `php artisan test --compact` -> **66 passed (435 assertions)** (48 starter tests + 18 P1 tests across `SuperAdminBootstrapTest`, `OwnerInvitationLifecycleTest`, `TenantIsolationTest`, covering all tiers, 48h boundary, DST `America/New_York` 336h transition `2026-03-01 07:00:00 EST` -> `2026-03-15 08:00:00 EDT`, conflicts at issue/accept, replay, concurrency/rollback, `BelongsToGym` fail-closed + related-ID checks, queue context reset, 4-step migration rollback/re-migrate on populated SQLite, and JWT/Pulse/`register-admin` regressions).
+  - Style & Assets: `vendor/bin/pint --dirty --format agent` -> `passed`; `npm install --ignore-scripts && npm run build` -> built `public/build/manifest.json` and CSS/JS assets cleanly.
+  - Mail & Worker (Partial `P1-A4`): On disposable SQLite + `Mailpit v1.22.3` (`127.0.0.1:11025`/`18025`) + `php artisan queue:work database --once --tries=3`: (1) committed issue `#1` queued 1 job and delivered to `committed-owner@gms.local` with `Onboarding reference: #1` (no secret URL/tokens recorded); (2) rolled-back transaction left 0 rows, 0 queued jobs, 0 delivered emails; (3) unreachable SMTP failed attempt 1 (`jobs_remaining=1, attempts=1, failed_jobs=0`), then Mailpit restart + attempt 2 delivered `Onboarding reference: #2` to `retry-owner@gms.local` (`jobs_remaining=0, failed_jobs=0`). **Gap:** `docker info` failed (Docker Desktop daemon unavailable) and Laragon PHP 8.3 lacks `phpredis`, so `queue:work redis` was not executed.
+- **Human UAT** — `P1-U1`: Pending · `P1-U2`: Pending · `P1-U3`: Pending · `P1-U4`: Pending · `P1-U5`: Pending.
+- **Handoff** —
+  - Bootstrap role: `UserRole::SUPER_ADMIN` (`gms:provision-super-admin`). Starter `UserRole::ADMIN` has no platform portal access.
+  - Entitlement source: `SubscriptionTier` backed enum consumed via `Gym::subscriptionTier()` / `Gym::entitlements()` reading `billing_accounts.subscription_tier`.
+  - Tenant boundary: `TenantContext` + `IdentifyTenant` (`tenant` middleware) + `BelongsToGym` (global scope failing closed, `creating`/`updating`/`deleting` ownership guards, `assertOwnedByCurrentGym()`, `existsInCurrentGymRule()`).
+  - Portal entry points: `/login`, `/platform/gyms`, `/platform/invitations`, `/invitations/{token}`, `/owner/dashboard`, `/owner/gyms/{gym}`.
+  - Open item before marking P1 Completed: run `P1-A4` against Docker Compose `redis` + `worker` + Mailpit and verify `P1-U1`–`P1-U5` human scenarios.
+
+For each completed **or interrupted** phase, append or update one dated record using the following fields. Never replace pending evidence with a prediction.
 
 - **Identity and status** — phase number, date, agent, commit/branch, agent state, last verified checkpoint and next concrete step.
 - **Business behavior** — what a permitted actor can now do through which entry point, limits enforced, failure outcomes and remaining scope.

@@ -1,0 +1,110 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\Auth\UserRole;
+use App\Enums\Billing\SubscriptionTier;
+use Carbon\CarbonImmutable;
+use Database\Factories\GymFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+/**
+ * @property int $id
+ * @property int $billing_account_id
+ * @property string $name
+ * @property string $slug
+ * @property string $timezone
+ */
+#[Fillable(['billing_account_id', 'name', 'slug', 'timezone'])]
+class Gym extends Model
+{
+    /** @use HasFactory<GymFactory> */
+    use HasFactory;
+
+    /**
+     * Get the billing account associated with this gym tenant.
+     */
+    public function billingAccount(): BelongsTo
+    {
+        return $this->belongsTo(BillingAccount::class);
+    }
+
+    /**
+     * Get all users scoped to this gym tenant.
+     */
+    public function users(): HasMany
+    {
+        return $this->hasMany(User::class);
+    }
+
+    /**
+     * Get the primary owner account for this gym tenant.
+     */
+    public function owner(): HasOne
+    {
+        return $this->hasOne(User::class)->where('role', UserRole::OWNER->value);
+    }
+
+    /**
+     * Get all owner invitations linked to this gym tenant.
+     */
+    public function ownerInvitations(): HasMany
+    {
+        return $this->hasMany(OwnerInvitation::class);
+    }
+
+    /**
+     * Get the active subscription tier for this gym from its billing account.
+     */
+    public function subscriptionTier(): SubscriptionTier
+    {
+        return $this->billingAccount->subscription_tier;
+    }
+
+    /**
+     * Get the PRD §4.5.1 entitlement limits for this gym's tier.
+     *
+     * @return array{max_active_members: int|null, max_trainers: int|null, max_locations: int|null}
+     */
+    public function entitlements(): array
+    {
+        return $this->subscriptionTier()->entitlements();
+    }
+
+    /**
+     * Get the exact UTC trial start instant.
+     */
+    public function trialStartsAtUtc(): CarbonImmutable
+    {
+        return $this->billingAccount->trial_starts_at->utc();
+    }
+
+    /**
+     * Get the exact UTC trial end instant (336 hours after start).
+     */
+    public function trialEndsAtUtc(): CarbonImmutable
+    {
+        return $this->billingAccount->trial_ends_at->utc();
+    }
+
+    /**
+     * Get the trial start instant converted to this gym's local timezone.
+     */
+    public function trialStartsAtLocal(): CarbonImmutable
+    {
+        return $this->trialStartsAtUtc()->setTimezone($this->timezone);
+    }
+
+    /**
+     * Get the trial end instant converted to this gym's local timezone.
+     */
+    public function trialEndsAtLocal(): CarbonImmutable
+    {
+        return $this->trialEndsAtUtc()->setTimezone($this->timezone);
+    }
+}

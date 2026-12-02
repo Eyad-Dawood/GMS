@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\Auth\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\Auth\LoginRequest;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -35,9 +37,22 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        $defaultRedirect = '/'.ltrim((string) config('pulse.path', 'pulse'), '/');
+        /** @var User $user */
+        $user = Auth::guard('web')->user();
 
-        return redirect()->intended($defaultRedirect);
+        return redirect()->intended($this->defaultRedirectFor($user));
+    }
+
+    /**
+     * Resolve the default post-login destination for the authenticated user's role.
+     */
+    protected function defaultRedirectFor(User $user): string
+    {
+        return match ($user->role) {
+            UserRole::SUPER_ADMIN => route('platform.gyms.index'),
+            UserRole::OWNER => route('owner.dashboard'),
+            default => '/'.ltrim((string) config('pulse.path', 'pulse'), '/'),
+        };
     }
 
     /**

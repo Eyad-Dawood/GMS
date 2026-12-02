@@ -3,6 +3,7 @@
 use App\Enums\Http\HttpStatus;
 use App\Exceptions\BusinessException;
 use App\Http\Middleware\CheckUserRole;
+use App\Http\Middleware\IdentifyTenant;
 use App\Http\Middleware\RequestTracingMiddleware;
 use App\Http\Middleware\SetAppLocale;
 use Illuminate\Auth\AuthenticationException;
@@ -25,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'role' => CheckUserRole::class,
+            'tenant' => IdentifyTenant::class,
         ]);
         $middleware->throttleApi('api');
         $middleware->api(prepend: [

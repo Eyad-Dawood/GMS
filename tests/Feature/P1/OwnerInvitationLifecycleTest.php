@@ -1,0 +1,345 @@
+<?php
+
+use App\Enums\Auth\UserRole;
+use App\Enums\Billing\SubscriptionTier;
+use App\Enums\Onboarding\OwnerInvitationStatus;
+use App\Exceptions\BusinessException;
+use App\Models\BillingAccount;
+use App\Models\Gym;
+use App\Models\OwnerInvitation;
+use App\Models\User;
+use App\Notifications\Onboarding\OwnerInvitationNotification;
+use App\Services\Onboarding\GymOnboardingService;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\Notification;
+
+use function Pest\Laravel\actingAs;
+use function Pest\Laravel\get;
+use function Pest\Laravel\post;
+
+uses(RefreshDatabase::class);
+
+function extractTokenFromNotificationUrl(string $acceptUrl): string
+{
+    $path = parse_url($acceptUrl, PHP_URL_PATH) ?? '';
+    $segments = explode('/', trim($path, '/'));
+
+    return (string) end($segments);
+}
+
+function captureIssuedInvitationToken(User $superAdmin, string $email, string $gymName): array
+{
+    $capturedUrl = null;
+    $capturedNotification = null;
+
+    Notification::fake();
+
+    actingAs($superAdmin, 'web')
+        ->post(route('platform.invitations.store'), [
+            'email' => $email,
+            'gym_name' => $gymName,
+        ])
+        ->assertRedirect(route('platform.invitations.index'));
+
+    Notification::assertSentOnDemand(
+        OwnerInvitationNotification::class,
+        function (OwnerInvitationNotification $notification, array $channels, AnonymousNotifiable $notifiable) use ($email, &$capturedUrl, &$capturedNotification): bool {
+            if (($notifiable->routes['mail'] ?? null) !== mb_strtolower($email)) {
+                return false;
+            }
+
+            $capturedUrl = $notification->acceptUrl;
+            $capturedNotification = $notification;
+
+            return $channels === ['mail'];
+        }
+    );
+
+    $invitation = OwnerInvitation::query()->latest('id')->firstOrFail();
+
+    return [
+        'invitation' => $invitation,
+        'token' => extractTokenFromNotificationUrl((string) $capturedUrl),
+        'notification' => $capturedNotification,
+    ];
+}
+
+it('forbids non-super-admin actors from viewing issuing or reissuing invitations', function (): void {
+    Notification::fake();
+
+    $admin = User::factory()->admin()->create();
+    $owner = User::factory()->owner()->create();
+    $user = User::factory()->create(['role' => UserRole::USER->value]);
+    $invitation = OwnerInvitation::factory()->create();
+
+    foreach ([$admin, $owner, $user] as $actor) {
+        actingAs($actor, 'web')->get(route('platform.invitations.index'))->assertForbidden();
+        actingAs($actor, 'web')->post(route('platform.invitations.store'), [
+            'email' => 'new@example.com',
+            'gym_name' => 'Forbidden Gym',
+        ])->assertForbidden();
+        actingAs($actor, 'web')->post(route('platform.invitations.reissue', $invitation))->assertForbidden();
+    }
+
+    expect(OwnerInvitation::query()->count())->toBe(1);
+    Notification::assertNothingSent();
+});
+
+it('issues an invitation without starting a trial and refuses existing account emails at issue', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+    User::factory()->create(['email' => 'taken@example.com']);
+
+    Notification::fake();
+
+    actingAs($superAdmin, 'web')
+        ->from(route('platform.invitations.index'))
+        ->post(route('platform.invitations.store'), [
+            'email' => 'Taken@Example.com',
+            'gym_name' => 'Conflict Gym',
+        ])
+        ->assertRedirect(route('platform.invitations.index'))
+        ->assertSessionHasErrors('email');
+
+    expect(OwnerInvitation::query()->count())->toBe(0);
+    Notification::assertNothingSent();
+
+    $issued = captureIssuedInvitationToken($superAdmin, 'fresh-owner@example.com', 'Iron Haven');
+
+    expect($issued['invitation']->status)->toBe(OwnerInvitationStatus::PENDING)
+        ->and(BillingAccount::query()->count())->toBe(0)
+        ->and(Gym::query()->count())->toBe(0);
+
+    actingAs($superAdmin, 'web')
+        ->get(route('platform.invitations.index'))
+        ->assertOk()
+        ->assertSee(__('billing.no_trial_started'))
+        ->assertDontSee($issued['token']);
+});
+
+it('enforces the exact 48-hour expiry boundary and invalidates superseded links on reissue', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+
+    $this->travelTo(CarbonImmutable::parse('2026-06-01 10:00:00', 'UTC'));
+    $first = captureIssuedInvitationToken($superAdmin, 'owner-expiry@example.com', 'Clockwork Gym');
+
+    $this->travelTo(CarbonImmutable::parse('2026-06-03 09:59:59', 'UTC'));
+    get(route('onboarding.invitations.show', ['token' => $first['token']]))->assertOk();
+
+    $this->travelTo(CarbonImmutable::parse('2026-06-03 10:00:00', 'UTC'));
+    get(route('onboarding.invitations.show', ['token' => $first['token']]))->assertStatus(410);
+    post(route('onboarding.invitations.store', ['token' => $first['token']]), [
+        'gym_name' => 'Clockwork Gym',
+        'owner_name' => 'Late Owner',
+        'password' => 'SecretPass123!',
+        'password_confirmation' => 'SecretPass123!',
+        'tier' => SubscriptionTier::STARTER->value,
+        'timezone' => 'UTC',
+    ])->assertStatus(410);
+
+    expect(Gym::query()->count())->toBe(0)
+        ->and(BillingAccount::query()->count())->toBe(0);
+
+    Notification::fake();
+    $reissuedUrl = null;
+    actingAs($superAdmin, 'web')
+        ->post(route('platform.invitations.reissue', $first['invitation']))
+        ->assertRedirect(route('platform.invitations.index'));
+
+    Notification::assertSentOnDemand(
+        OwnerInvitationNotification::class,
+        function (OwnerInvitationNotification $notification) use (&$reissuedUrl): bool {
+            $reissuedUrl = $notification->acceptUrl;
+
+            return true;
+        }
+    );
+
+    $secondToken = extractTokenFromNotificationUrl((string) $reissuedUrl);
+
+    expect($first['invitation']->fresh()->status)->toBe(OwnerInvitationStatus::SUPERSEDED);
+
+    get(route('onboarding.invitations.show', ['token' => $first['token']]))->assertStatus(410);
+    post(route('onboarding.invitations.store', ['token' => $first['token']]), [
+        'gym_name' => 'Clockwork Gym',
+        'owner_name' => 'Superseded Owner',
+        'password' => 'SecretPass123!',
+        'password_confirmation' => 'SecretPass123!',
+        'tier' => SubscriptionTier::STARTER->value,
+        'timezone' => 'UTC',
+    ])->assertStatus(410);
+
+    get(route('onboarding.invitations.show', ['token' => $secondToken]))->assertOk();
+});
+
+it('provisions each tier with exact PRD entitlements and 336-hour local trial display across a DST transition', function (
+    SubscriptionTier $tier,
+    ?int $expectedMembers,
+    ?int $expectedTrainers,
+    ?int $expectedLocations,
+): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+    $email = "tier-{$tier->value}@example.com";
+
+    $this->travelTo(CarbonImmutable::parse('2026-03-01 12:00:00', 'UTC'));
+    $issued = captureIssuedInvitationToken($superAdmin, $email, "Gym {$tier->value}");
+
+    $response = post(route('onboarding.invitations.store', ['token' => $issued['token']]), [
+        'gym_name' => "Gym {$tier->value}",
+        'owner_name' => "Owner {$tier->value}",
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => $tier->value,
+        'timezone' => 'America/New_York',
+    ]);
+
+    $gym = Gym::query()->with('billingAccount')->firstOrFail();
+    $owner = User::query()->where('email', $email)->firstOrFail();
+
+    $response->assertRedirect(route('owner.gyms.show', $gym));
+
+    expect(Gym::query()->count())->toBe(1)
+        ->and(BillingAccount::query()->count())->toBe(1)
+        ->and($owner->role)->toBe(UserRole::OWNER)
+        ->and($owner->gym_id)->toBe($gym->id)
+        ->and($gym->subscriptionTier())->toBe($tier)
+        ->and($gym->entitlements())->toBe([
+            'max_active_members' => $expectedMembers,
+            'max_trainers' => $expectedTrainers,
+            'max_locations' => $expectedLocations,
+        ])
+        ->and($gym->trialStartsAtUtc()->format('Y-m-d H:i:s'))->toBe('2026-03-01 12:00:00')
+        ->and($gym->trialEndsAtUtc()->format('Y-m-d H:i:s'))->toBe('2026-03-15 12:00:00')
+        ->and($gym->trialStartsAtUtc()->diffInHours($gym->trialEndsAtUtc()))->toBe(336.0)
+        // America/New_York crosses spring-forward DST on 2026-03-08: -05:00 -> -04:00
+        ->and($gym->trialStartsAtLocal()->format('Y-m-d H:i:s T'))->toBe('2026-03-01 07:00:00 EST')
+        ->and($gym->trialEndsAtLocal()->format('Y-m-d H:i:s T'))->toBe('2026-03-15 08:00:00 EDT');
+
+    get(route('owner.gyms.show', $gym))
+        ->assertOk()
+        ->assertSee('2026-03-15 08:00:00 EDT')
+        ->assertSee($tier->label());
+})->with([
+    'starter' => [SubscriptionTier::STARTER, 150, 3, 1],
+    'growth' => [SubscriptionTier::GROWTH, 500, 10, 1],
+    'enterprise' => [SubscriptionTier::ENTERPRISE, null, null, null],
+]);
+
+it('refuses acceptance if the invited email was registered before acceptance', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+    $issued = captureIssuedInvitationToken($superAdmin, 'race-conflict@example.com', 'Conflict Club');
+
+    User::factory()->create(['email' => 'race-conflict@example.com']);
+
+    get(route('onboarding.invitations.show', ['token' => $issued['token']]))->assertStatus(409);
+
+    post(route('onboarding.invitations.store', ['token' => $issued['token']]), [
+        'gym_name' => 'Conflict Club',
+        'owner_name' => 'Late Owner',
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => SubscriptionTier::GROWTH->value,
+        'timezone' => 'UTC',
+    ])->assertStatus(409);
+
+    expect(Gym::query()->count())->toBe(0)
+        ->and(BillingAccount::query()->count())->toBe(0)
+        ->and(User::query()->where('role', UserRole::OWNER->value)->count())->toBe(0);
+});
+
+it('allows authenticated replay by the accepting owner and hides accepted outcomes from unauthenticated or other visitors', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+    $issued = captureIssuedInvitationToken($superAdmin, 'replay-owner@example.com', 'Replay Fit');
+
+    post(route('onboarding.invitations.store', ['token' => $issued['token']]), [
+        'gym_name' => 'Replay Fit',
+        'owner_name' => 'Replay Owner',
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => SubscriptionTier::STARTER->value,
+        'timezone' => 'UTC',
+    ])->assertRedirect();
+
+    $gym = Gym::query()->firstOrFail();
+
+    get(route('onboarding.invitations.show', ['token' => $issued['token']]))
+        ->assertRedirect(route('owner.gyms.show', $gym));
+
+    post(route('onboarding.invitations.store', ['token' => $issued['token']]))
+        ->assertRedirect(route('owner.gyms.show', $gym));
+
+    expect(Gym::query()->count())->toBe(1)
+        ->and(BillingAccount::query()->count())->toBe(1);
+
+    auth('web')->logout();
+
+    get(route('onboarding.invitations.show', ['token' => $issued['token']]))
+        ->assertStatus(410)
+        ->assertDontSee('Replay Fit')
+        ->assertDontSee('replay-owner@example.com');
+
+    post(route('onboarding.invitations.store', ['token' => $issued['token']]), [
+        'gym_name' => 'Tamper Gym',
+        'owner_name' => 'Stranger',
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => SubscriptionTier::ENTERPRISE->value,
+        'timezone' => 'UTC',
+    ])->assertStatus(410)
+        ->assertDontSee('Replay Fit');
+
+    $otherOwner = User::factory()->owner()->create();
+    actingAs($otherOwner, 'web')
+        ->get(route('onboarding.invitations.show', ['token' => $issued['token']]))
+        ->assertStatus(410)
+        ->assertDontSee('Replay Fit');
+});
+
+it('produces a single result on competing acceptance attempts and leaves zero partial records on failure', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+    $issued = captureIssuedInvitationToken($superAdmin, 'single-use@example.com', 'Atomic Gym');
+
+    $service = app(GymOnboardingService::class);
+    $payload = [
+        'gym_name' => 'Atomic Gym',
+        'owner_name' => 'Atomic Owner',
+        'password' => 'StrongPass123!',
+        'tier' => SubscriptionTier::GROWTH->value,
+        'timezone' => 'UTC',
+    ];
+
+    $firstResult = $service->accept($issued['token'], $payload);
+
+    expect($firstResult['replayed'])->toBeFalse()
+        ->and(fn () => $service->accept($issued['token'], $payload))
+        ->toThrow(BusinessException::class);
+
+    expect(Gym::query()->count())->toBe(1)
+        ->and(BillingAccount::query()->count())->toBe(1)
+        ->and(User::query()->where('email', 'single-use@example.com')->count())->toBe(1);
+
+    // Partial failure rollback check
+    $rollbackIssued = captureIssuedInvitationToken($superAdmin, 'rollback@example.com', 'Rollback Gym');
+
+    Gym::creating(function () {
+        throw new RuntimeException('Simulated persistence failure mid-onboarding');
+    });
+
+    try {
+        expect(fn () => $service->accept($rollbackIssued['token'], [
+            'gym_name' => 'Rollback Gym',
+            'owner_name' => 'Rollback Owner',
+            'password' => 'StrongPass123!',
+            'tier' => SubscriptionTier::STARTER->value,
+            'timezone' => 'UTC',
+        ]))->toThrow(RuntimeException::class);
+    } finally {
+        Gym::flushEventListeners();
+    }
+
+    expect(Gym::query()->where('name', 'Rollback Gym')->exists())->toBeFalse()
+        ->and(BillingAccount::query()->where('name', 'Rollback Gym')->exists())->toBeFalse()
+        ->and(User::query()->where('email', 'rollback@example.com')->exists())->toBeFalse()
+        ->and($rollbackIssued['invitation']->fresh()->status)->toBe(OwnerInvitationStatus::PENDING);
+});

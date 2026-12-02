@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Enums\Auth\UserRole;
+use App\Models\Gym;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -32,7 +33,30 @@ class UserFactory extends Factory
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
             'role' => UserRole::USER->value,
+            'gym_id' => null,
         ];
+    }
+
+    /**
+     * Indicate that the user should have the super_admin role.
+     */
+    public function superAdmin(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => UserRole::SUPER_ADMIN->value,
+            'gym_id' => null,
+        ]);
+    }
+
+    /**
+     * Indicate that the user should have the owner role bound to a gym.
+     */
+    public function owner(?Gym $gym = null): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => UserRole::OWNER->value,
+            'gym_id' => $gym?->id ?? Gym::factory(),
+        ]);
     }
 
     /**

@@ -14,6 +14,7 @@ enum HttpStatus: int
     case FORBIDDEN = 403;
     case NOT_FOUND = 404;
     case CONFLICT = 409;
+    case GONE = 410;
     case UNPROCESSABLE_ENTITY = 422;
     case TOO_MANY_REQUESTS = 429;
 

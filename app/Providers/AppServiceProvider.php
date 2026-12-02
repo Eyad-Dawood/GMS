@@ -2,9 +2,11 @@
 
 namespace App\Providers;
 
+use App\Services\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -16,7 +18,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(TenantContext::class);
     }
 
     /**
@@ -27,6 +29,21 @@ class AppServiceProvider extends ServiceProvider
         TrustProxies::at(config('app.trusted_proxies', '*'));
         Password::defaults(fn (): Password => Password::min(8));
         $this->configureRateLimiting();
+        $this->configureTenantWorkerCleanup();
+    }
+
+    /**
+     * Ensure queued workers never leak tenant context across jobs.
+     */
+    protected function configureTenantWorkerCleanup(): void
+    {
+        $clearContext = function (): void {
+            $this->app->make(TenantContext::class)->clear();
+        };
+
+        Queue::before($clearContext);
+        Queue::after($clearContext);
+        Queue::failing($clearContext);
     }
 
     /**

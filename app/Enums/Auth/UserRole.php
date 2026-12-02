@@ -6,6 +6,8 @@ use InvalidArgumentException;
 
 enum UserRole: string
 {
+    case SUPER_ADMIN = 'super_admin';
+    case OWNER = 'owner';
     case ADMIN = 'admin';
 
     // Default non-admin role used by UserFactory and tests.
