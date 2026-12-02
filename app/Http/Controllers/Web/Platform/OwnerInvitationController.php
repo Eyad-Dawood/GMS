@@ -24,7 +24,7 @@ class OwnerInvitationController extends Controller
         $invitations = OwnerInvitation::query()
             ->with(['invitedBy', 'gym.billingAccount'])
             ->latest('id')
-            ->paginate(15);
+            ->paginate();
 
         return view('platform.invitations.index', [
             'invitations' => $invitations,

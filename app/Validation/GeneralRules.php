@@ -35,4 +35,18 @@ final class GeneralRules
             ...($confirmed ? ['confirmed'] : []),
         ];
     }
+
+    /**
+     * Build the shared validation rules for a client-controlled pagination size.
+     *
+     * @return list<string>
+     */
+    public static function perPage(): array
+    {
+        return [
+            'integer',
+            'min:1',
+            'max:'.(int) config('pagination.max', 100),
+        ];
+    }
 }

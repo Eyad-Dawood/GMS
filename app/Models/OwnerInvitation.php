@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Onboarding\OwnerInvitationStatus;
+use App\Models\Concerns\HasPagination;
 use App\Traits\Normalizations\NormalizesEmail;
 use Carbon\CarbonImmutable;
 use Database\Factories\OwnerInvitationFactory;
@@ -44,7 +45,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class OwnerInvitation extends Model
 {
     /** @use HasFactory<OwnerInvitationFactory> */
-    use HasFactory, NormalizesEmail;
+    use HasFactory, HasPagination, NormalizesEmail;
 
     /**
      * Normalize email addresses on assignment.

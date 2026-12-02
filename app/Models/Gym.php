@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Auth\UserRole;
 use App\Enums\Billing\SubscriptionTier;
+use App\Models\Concerns\HasPagination;
 use Carbon\CarbonImmutable;
 use Database\Factories\GymFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -24,7 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Gym extends Model
 {
     /** @use HasFactory<GymFactory> */
-    use HasFactory;
+    use HasFactory, HasPagination;
 
     /**
      * Get the billing account associated with this gym tenant.

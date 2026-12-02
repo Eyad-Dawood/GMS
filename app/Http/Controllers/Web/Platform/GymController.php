@@ -31,7 +31,7 @@ class GymController extends Controller
                 });
             })
             ->latest('id')
-            ->paginate(15)
+            ->paginate()
             ->withQueryString();
 
         return view('platform.gyms.index', [

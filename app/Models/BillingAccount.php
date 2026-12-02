@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Billing\SubscriptionTier;
+use App\Models\Concerns\HasPagination;
 use Carbon\CarbonImmutable;
 use Database\Factories\BillingAccountFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -21,7 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class BillingAccount extends Model
 {
     /** @use HasFactory<BillingAccountFactory> */
-    use HasFactory;
+    use HasFactory, HasPagination;
 
     /**
      * Get the attributes that should be cast.

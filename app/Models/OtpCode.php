@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Auth\OtpPurpose;
+use App\Models\Concerns\HasPagination;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Hidden(['code'])]
 class OtpCode extends Model
 {
+    use HasPagination;
+
     /**
      * Get the attributes that should be cast.
      *
