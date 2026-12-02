@@ -45,6 +45,9 @@ Read the closest implementation and its feature tests before changing a feature.
 ## Models, persistence, and notifications
 
 - Use `#[Fillable]` to declare assignable model attributes, `#[Hidden]` for sensitive attributes, and `casts()` for dates, hashes, and enums. Store enum-backed values such as user roles and OTP purposes as strings and cast them on the model. Let the existing `User` password cast handle hashing on writes.
+- **Guarded Attribute Updates (Avoiding `forceFill`):** Before calling `forceFill()` to bypass mass-assignment protection, check whether Laravel already provides a dedicated, safer framework method for the operation. Use `forceFill()` only when no built-in alternative exists, and add a brief inline comment explaining why bypassing mass-assignment protection is necessary.
+
+    For example, prefer `$user->markEmailAsVerified()` over `$user->forceFill(['email_verified_at' => now()])->save()`.
 - **Attribute Normalization:** Centralize reusable attribute normalization logic in dedicated traits under `app/Traits/Normalizations/`. Apply the appropriate normalization trait within an `Attribute::make(set: ...)` mutator on Eloquent models that persist attributes requiring normalization. Normalize incoming values consistently before validation and querying, and ensure that write operations bypassing model mutators apply the same normalization. When stored and incoming values are consistently normalized, prefer standard Eloquent queries over raw SQL expressions that perform normalization at query time.
 
     For example, use a `NormalizesEmail` trait to normalize email addresses before storage and querying, allowing the use of `where('email', ...)` instead of `whereRaw('LOWER(email) = ?', ...)`.

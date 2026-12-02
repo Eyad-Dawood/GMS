@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\Validator;
 class ProvisionSuperAdmin extends Command
 {
     use NormalizesEmail;
-
     use NormalizesEmail;
+
     /**
      * The name and signature of the console command.
      *
@@ -71,7 +71,7 @@ class ProvisionSuperAdmin extends Command
             'role' => UserRole::SUPER_ADMIN,
             'gym_id' => null,
         ]);
-        $superAdmin->forceFill(['email_verified_at' => now()])->save();
+        $superAdmin->markEmailAsVerified();
 
         $this->info("SuperAdmin provisioned (#{$superAdmin->id}) for {$superAdmin->email}.");
 

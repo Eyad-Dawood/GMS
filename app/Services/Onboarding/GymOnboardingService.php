@@ -254,7 +254,7 @@ class GymOnboardingService
             'role' => UserRole::OWNER,
             'gym_id' => $gym->id,
         ]);
-        $owner->forceFill(['email_verified_at' => $acceptedAt])->save();
+        $owner->markEmailAsVerified();
 
         $invitation->update([
             'accepted_by_user_id' => $owner->id,
