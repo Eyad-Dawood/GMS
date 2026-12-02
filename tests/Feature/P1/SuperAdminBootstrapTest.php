@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\Auth\UserRole;
+use App\Models\OwnerInvitation;
 use App\Models\User;
 use App\Notifications\Auth\SendOtpNotification;
 use Database\Seeders\DatabaseSeeder;
@@ -122,4 +123,14 @@ it('redirects super admin to platform gyms and owner to owner dashboard on web l
         'email' => $owner->email,
         'password' => 'password123',
     ])->assertRedirect(route('owner.dashboard'));
+});
+
+it('normalizes persisted emails on User and OwnerInvitation without raw lowercase SQL queries', function (): void {
+    $user = User::factory()->create(['email' => '  Mixed.User@Example.COM  ']);
+    $invitation = OwnerInvitation::factory()->create(['email' => '  Mixed.Invite@Example.COM  ']);
+
+    expect($user->email)->toBe('mixed.user@example.com')
+        ->and($invitation->email)->toBe('mixed.invite@example.com')
+        ->and(User::query()->where('email', 'mixed.user@example.com')->exists())->toBeTrue()
+        ->and(OwnerInvitation::query()->where('email', 'mixed.invite@example.com')->exists())->toBeTrue();
 });

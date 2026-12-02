@@ -2,18 +2,33 @@
 
 namespace App\Http\Requests\Api\Auth;
 
+use App\Traits\Normalizations\NormalizesEmail;
+use App\Validation\UserRules;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rules\Password;
 
 class RegisterRequest extends FormRequest
 {
+    use NormalizesEmail;
+
     /**
      * Determine if the user is authorized to make this request.
      */
     public function authorize(): bool
     {
         return true;
+    }
+
+    /**
+     * Prepare the data for validation.
+     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('email') && is_string($this->input('email'))) {
+            $this->merge([
+                'email' => $this->normalizeEmail($this->input('email')),
+            ]);
+        }
     }
 
     /**
@@ -24,9 +39,9 @@ class RegisterRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', Password::defaults(), 'confirmed'],
+            'name' => ['required', ...UserRules::NAME],
+            'email' => ['required', ...UserRules::uniqueEmail()],
+            'password' => ['required', ...UserRules::newPassword()],
         ];
     }
 }

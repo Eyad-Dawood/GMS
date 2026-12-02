@@ -17,6 +17,20 @@ Read the closest implementation and its feature tests before changing a feature.
 - Put guard, role, and throttle middleware on routes or route groups. Use `auth:api` for JWT-protected endpoints and `auth:web` or `guest:web` for browser session routes. Keep JWT refresh outside the `auth:api` group so the JWT guard can process a refreshable token. Use named routes for browser links, form actions, and redirects.
 - Apply role restrictions after authentication with `UserRole::middleware(...)`. Use `UserRole` in role checks and assign the intended role server-side on every user creation path, including factory and seeder paths. Keep `users.role` without a database default. Treat `UserRole::USER` as a replaceable factory and test default when adapting the starter kit.
 - Define input validation in a dedicated Form Request with array-form rules. Read input through `validated()` or `safe()`. When a typed accessor is useful, use it only on a field covered by those rules. Use the shared `Password::defaults()` policy for new passwords and validate OTPs as six-digit strings to preserve leading zeroes.
+- **Reusable Validation Rules:** Centralize reusable validation rules under `app/Validation/`. Keep cross-domain primitives and formats in `GeneralRules` and organize model-specific rules in dedicated classes (e.g., `UserRules`). Alias general rules within model-specific classes where appropriate (e.g., `UserRules::NAME = GeneralRules::NAME`) and reference the model-specific rules when validating model-related fields to preserve a centralized override point. Omit presence rules (`required`, `sometimes`, `nullable`) from shared constants and static helpers. Declare presence rules explicitly within each validation context using the spread operator (e.g., `['sometimes', 'required', ...UserRules::NAME]`). Use static helper methods when rules require runtime builders such as `Password::defaults()` or `Rule::enum(...)`.
+
+- **Input-Level Normalization:** Use the appropriate normalization traits from `app/Traits/Normalizations/` in Form Requests, commands, and services that accept inputs requiring normalization. In Form Requests, normalize inputs within `prepareForValidation()` using appropriate presence and type checks to ensure that invalid input types are handled by the validator rather than causing runtime errors. In commands and services, normalize inputs before validation or querying, as applicable.
+
+    For example, when normalizing an email input:
+
+    ```php
+    if ($this->has('email') && is_string($this->input('email'))) {
+        $this->merge([
+            'email' => $this->normalizeEmail($this->input('email')),
+        ]);
+    }
+    ```
+
 - Reuse named limiters registered in `AppServiceProvider` and configured in `config/rate_limiting.php`. Apply the feature's appropriate tier for sensitive or high-frequency operations. Keep the health probe on its independent `health` tier and preserve the rate-limit headers on a `429` response.
 
 ## API contracts and localization
@@ -31,6 +45,10 @@ Read the closest implementation and its feature tests before changing a feature.
 ## Models, persistence, and notifications
 
 - Use `#[Fillable]` to declare assignable model attributes, `#[Hidden]` for sensitive attributes, and `casts()` for dates, hashes, and enums. Store enum-backed values such as user roles and OTP purposes as strings and cast them on the model. Let the existing `User` password cast handle hashing on writes.
+- **Attribute Normalization:** Centralize reusable attribute normalization logic in dedicated traits under `app/Traits/Normalizations/`. Apply the appropriate normalization trait within an `Attribute::make(set: ...)` mutator on Eloquent models that persist attributes requiring normalization. Normalize incoming values consistently before validation and querying, and ensure that write operations bypassing model mutators apply the same normalization. When stored and incoming values are consistently normalized, prefer standard Eloquent queries over raw SQL expressions that perform normalization at query time.
+
+    For example, use a `NormalizesEmail` trait to normalize email addresses before storage and querying, allowing the use of `where('email', ...)` instead of `whereRaw('LOWER(email) = ?', ...)`.
+
 - Read and write user-owned records through the owner's Eloquent relationship. Add a constrained foreign key with cascade deletion when the child record's lifetime belongs to its parent, as with OTP codes. Give app-owned schema migrations a complete `down()` method and preserve compatibility with the SQLite test database.
 - Use a `DB::transaction()` closure for writes that must succeed together. For example, consume the OTP in the same transaction that updates the password or marks the email verified.
 - Keep OTPs scoped to a user and purpose. Store only the hash, invalidate earlier unused codes for that purpose on issuance, and enforce expiry and single use. Preserve the generic response for unknown email addresses on OTP send requests and the existing timing mitigation for unknown users during OTP validation. Keep OTP delivery in `SendOtpNotification` and queue it after commit.

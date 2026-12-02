@@ -65,3 +65,24 @@ it('logs out and invalidates the current jwt token', function (): void {
         ->getJson('/api/auth/me')
         ->assertUnauthorized();
 });
+
+it('normalizes email inputs on api login and returns 422 on non-string email payloads', function (): void {
+    $user = User::factory()->create([
+        'email' => 'Member@Example.com',
+        'password' => 'password123',
+    ]);
+
+    expect($user->fresh()->email)->toBe('member@example.com');
+
+    postJson('/api/auth/login', [
+        'email' => '  MEMBER@Example.COM  ',
+        'password' => 'password123',
+    ])->assertOk()
+        ->assertJsonPath('user.email', 'member@example.com');
+
+    postJson('/api/auth/login', [
+        'email' => ['not-a-string'],
+        'password' => 'password123',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('email');
+});

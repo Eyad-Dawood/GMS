@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use App\Enums\Onboarding\OwnerInvitationStatus;
+use App\Traits\Normalizations\NormalizesEmail;
 use Carbon\CarbonImmutable;
 use Database\Factories\OwnerInvitationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -42,7 +44,19 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class OwnerInvitation extends Model
 {
     /** @use HasFactory<OwnerInvitationFactory> */
-    use HasFactory;
+    use HasFactory, NormalizesEmail;
+
+    /**
+     * Normalize email addresses on assignment.
+     *
+     * @return Attribute<string, string|null>
+     */
+    protected function email(): Attribute
+    {
+        return Attribute::make(
+            set: fn (?string $value): ?string => $this->normalizeEmail($value),
+        );
+    }
 
     /**
      * Get the attributes that should be cast.

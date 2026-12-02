@@ -2,11 +2,16 @@
 
 namespace App\Http\Requests\Web\Platform;
 
+use App\Traits\Normalizations\NormalizesEmail;
+use App\Validation\GymRules;
+use App\Validation\UserRules;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreOwnerInvitationRequest extends FormRequest
 {
+    use NormalizesEmail;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -20,15 +25,15 @@ class StoreOwnerInvitationRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
-        if ($this->has('email')) {
+        if ($this->has('email') && is_string($this->input('email'))) {
             $this->merge([
-                'email' => mb_strtolower(trim((string) $this->input('email'))),
+                'email' => $this->normalizeEmail($this->input('email')),
             ]);
         }
 
-        if ($this->has('gym_name')) {
+        if ($this->has('gym_name') && is_string($this->input('gym_name'))) {
             $this->merge([
-                'gym_name' => trim((string) $this->input('gym_name')),
+                'gym_name' => trim($this->input('gym_name')),
             ]);
         }
     }
@@ -41,8 +46,8 @@ class StoreOwnerInvitationRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email', 'max:255'],
-            'gym_name' => ['required', 'string', 'max:255'],
+            'email' => ['required', ...UserRules::EMAIL],
+            'gym_name' => ['required', ...GymRules::NAME],
         ];
     }
 }

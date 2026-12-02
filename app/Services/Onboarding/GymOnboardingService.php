@@ -11,6 +11,7 @@ use App\Models\BillingAccount;
 use App\Models\Gym;
 use App\Models\OwnerInvitation;
 use App\Models\User;
+use App\Traits\Normalizations\NormalizesEmail;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,8 @@ use Illuminate\Support\Str;
 
 class GymOnboardingService
 {
+    use NormalizesEmail;
+
     public function __construct(protected OwnerInvitationService $invitationService) {}
 
     /**
@@ -187,9 +190,9 @@ class GymOnboardingService
             throw new BusinessException(__('onboarding.invitation_expired'), HttpStatus::GONE);
         }
 
-        $normalizedEmail = mb_strtolower($invitation->email);
+        $normalizedEmail = $this->normalizeEmail($invitation->email);
 
-        if (User::query()->whereRaw('LOWER(email) = ?', [$normalizedEmail])->lockForUpdate()->exists()) {
+        if (User::query()->where('email', $normalizedEmail)->lockForUpdate()->exists()) {
             throw new BusinessException(__('onboarding.email_already_registered'), HttpStatus::CONFLICT);
         }
     }
@@ -246,7 +249,7 @@ class GymOnboardingService
         /** @var User $owner */
         $owner = User::query()->create([
             'name' => trim($data['owner_name']),
-            'email' => mb_strtolower($invitation->email),
+            'email' => $this->normalizeEmail($invitation->email),
             'password' => $data['password'],
             'role' => UserRole::OWNER,
             'gym_id' => $gym->id,
@@ -275,7 +278,7 @@ class GymOnboardingService
     protected function emailAlreadyRegistered(string $email): bool
     {
         return User::query()
-            ->whereRaw('LOWER(email) = ?', [mb_strtolower($email)])
+            ->where('email', $this->normalizeEmail($email))
             ->exists();
     }
 

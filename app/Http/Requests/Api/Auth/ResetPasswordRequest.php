@@ -2,18 +2,34 @@
 
 namespace App\Http\Requests\Api\Auth;
 
+use App\Traits\Normalizations\NormalizesEmail;
+use App\Validation\GeneralRules;
+use App\Validation\UserRules;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rules\Password;
 
 class ResetPasswordRequest extends FormRequest
 {
+    use NormalizesEmail;
+
     /**
      * Determine if the user is authorized to make this request.
      */
     public function authorize(): bool
     {
         return true;
+    }
+
+    /**
+     * Prepare the data for validation.
+     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('email') && is_string($this->input('email'))) {
+            $this->merge([
+                'email' => $this->normalizeEmail($this->input('email')),
+            ]);
+        }
     }
 
     /**
@@ -24,9 +40,9 @@ class ResetPasswordRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
-            'code' => ['required', 'string', 'digits:6'],
-            'password' => ['required', 'string', Password::defaults(), 'confirmed'],
+            'email' => ['required', ...UserRules::EMAIL],
+            'code' => ['required', ...GeneralRules::OTP_CODE],
+            'password' => ['required', ...UserRules::newPassword()],
         ];
     }
 }

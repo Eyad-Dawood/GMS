@@ -9,11 +9,14 @@ use App\Exceptions\BusinessException;
 use App\Models\OwnerInvitation;
 use App\Models\User;
 use App\Notifications\Onboarding\OwnerInvitationNotification;
+use App\Traits\Normalizations\NormalizesEmail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 
 class OwnerInvitationService
 {
+    use NormalizesEmail;
+
     /**
      * Issue a new single-use 48-hour owner invitation, superseding any prior pending invitation for that email.
      *
@@ -92,21 +95,13 @@ class OwnerInvitationService
     }
 
     /**
-     * Normalize an email address for conflict checks and persistence.
-     */
-    protected function normalizeEmail(string $email): string
-    {
-        return mb_strtolower(trim($email));
-    }
-
-    /**
      * Refuse new-owner invitation issuance if an account with the email already exists.
      *
      * @throws BusinessException
      */
     protected function ensureEmailNotRegistered(string $normalizedEmail): void
     {
-        if (User::query()->whereRaw('LOWER(email) = ?', [$normalizedEmail])->exists()) {
+        if (User::query()->where('email', $normalizedEmail)->exists()) {
             throw new BusinessException(__('onboarding.email_already_registered'), HttpStatus::UNPROCESSABLE_ENTITY);
         }
     }

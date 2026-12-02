@@ -4,21 +4,20 @@ Concise developer navigation guide for reviewing Phase 1 (**P1**) by implemented
 
 ---
 
-
 ## 1. Private `SUPER_ADMIN` Bootstrap & Privilege Boundaries
 
 Provisions the initial `SUPER_ADMIN` strictly via Artisan CLI without granting platform privileges to `DatabaseSeeder` or `POST /api/auth/register-admin`.
 
 **Reading path (in execution order):**
 
-1. [ProvisionSuperAdmin.php](../../app/Console/Commands/ProvisionSuperAdmin.php) — `ProvisionSuperAdmin::handle()`: validates inputs, refuses existing emails without elevating or overwriting them, and creates a verified `SUPER_ADMIN` (`gym_id = null`) without printing the password.
-2. [UserRole.php](../../app/Enums/Auth/UserRole.php) — adds `SUPER_ADMIN` and `OWNER` cases while preserving starter `ADMIN` and `USER`.
-3. [MonitoringServiceProvider.php](../../app/Providers/MonitoringServiceProvider.php) — `configurePulseAuthorization()`: allows `ADMIN` and `SUPER_ADMIN` on the `viewPulse` gate while denying `OWNER`, `USER`, and guests.
+4. [ProvisionSuperAdmin.php](../../app/Console/Commands/ProvisionSuperAdmin.php) — `ProvisionSuperAdmin::handle()`: uses `NormalizesEmail::normalizeEmail()` before validating with `UserRules`, refuses existing emails via indexed `where('email', ...)` without elevating or overwriting them, and creates a verified `SUPER_ADMIN` (`gym_id = null`) without printing the password.
+5. [UserRules.php](../../app/Validation/UserRules.php) & [GeneralRules.php](../../app/Validation/GeneralRules.php) — shared validation primitives (`NAME`, `EMAIL`, `newPassword()`) reused across CLI and FormRequests without duplicating rules.
+6. [UserRole.php](../../app/Enums/Auth/UserRole.php) — adds `SUPER_ADMIN` and `OWNER` cases while preserving starter `ADMIN` and `USER`.
+7. [MonitoringServiceProvider.php](../../app/Providers/MonitoringServiceProvider.php) — `configurePulseAuthorization()`: allows `ADMIN` and `SUPER_ADMIN` on the `viewPulse` gate while denying `OWNER`, `USER`, and guests.
 
-   **Tests:** [SuperAdminBootstrapTest.php](../../tests/Feature/P1/SuperAdminBootstrapTest.php)
+    **Tests:** [SuperAdminBootstrapTest.php](../../tests/Feature/P1/SuperAdminBootstrapTest.php)
 
 ---
-
 
 ## 2. Web Login & Role-Based Redirects
 
@@ -29,10 +28,9 @@ Keeps `/login` as a single web entry point and routes each role to its portal af
 1. [web.php](../../routes/web.php) — `login` / `login.attempt` (`guest:web` + `throttle:sensitive`) and `logout` (`auth:web`).
 2. [AuthController.php](../../app/Http/Controllers/Web/AuthController.php) — `login()` and `defaultRedirectFor()`: redirects `SUPER_ADMIN` to `platform.gyms.index`, `OWNER` to `owner.dashboard`, and starter `ADMIN`/`USER` to `/pulse`.
 
-   **Tests:** [SuperAdminBootstrapTest.php](../../tests/Feature/P1/SuperAdminBootstrapTest.php), [WebAuthTest.php](../../tests/Feature/WebAuthTest.php)
+    **Tests:** [SuperAdminBootstrapTest.php](../../tests/Feature/P1/SuperAdminBootstrapTest.php), [WebAuthTest.php](../../tests/Feature/WebAuthTest.php)
 
 ---
-
 
 ## 3. Owner Invitation Issue, Reissue & After-Commit Queued Mail
 
@@ -41,17 +39,16 @@ Allows `SUPER_ADMIN` to send single-use 48-hour owner invitation links without s
 **Reading path (in execution order):**
 
 1. [web.php](../../routes/web.php) — `platform.*` route group guarded by `auth:web` and `UserRole::middleware(UserRole::SUPER_ADMIN)`.
-2. [StoreOwnerInvitationRequest.php](../../app/Http/Requests/Web/Platform/StoreOwnerInvitationRequest.php) — `prepareForValidation()` and `rules()`: normalizes `email` and validates `gym_name`.
-3. [OwnerInvitationController.php](../../app/Http/Controllers/Web/Platform/OwnerInvitationController.php) — `index()`, `store()`, `reissue()`: coordinates platform requests and maps `BusinessException` into session errors.
-4. [OwnerInvitationService.php](../../app/Services/Onboarding/OwnerInvitationService.php) — `issue()`, `reissue()`, `supersedePendingInvitations()`: refuses already-registered `users` emails, supersedes older pending invites, generates a random token storing only its `SHA-256` `token_hash`, and dispatches the notification inside `DB::transaction()`.
-5. [OwnerInvitation.php](../../app/Models/OwnerInvitation.php) — hides `token_hash`, defines relationships, and checks 48-hour expiry via `isExpired()` / `effectiveStatus()`.
-6. [OwnerInvitationNotification.php](../../app/Notifications/Onboarding/OwnerInvitationNotification.php) — `via()` and `toMail()`: `ShouldQueue` with `afterCommit()` and `$tries = 3` (ensures rolled-back issuances send zero emails).
-7. [index.blade.php](../../resources/views/platform/invitations/index.blade.php) — platform invitations UI (never renders plain tokens).
+3. [StoreOwnerInvitationRequest.php](../../app/Http/Requests/Web/Platform/StoreOwnerInvitationRequest.php) — uses `NormalizesEmail` in `prepareForValidation()` and spreads `UserRules::EMAIL` and `GymRules::NAME`.
+4. [OwnerInvitationController.php](../../app/Http/Controllers/Web/Platform/OwnerInvitationController.php) — `index()`, `store()`, `reissue()`: coordinates platform requests and maps `BusinessException` into session errors.
+6. [OwnerInvitationService.php](../../app/Services/Onboarding/OwnerInvitationService.php) — `issue()`, `reissue()`, `supersedePendingInvitations()`: uses `NormalizesEmail`, refuses already-registered `users` emails via `where('email', ...)`, supersedes older pending invites, generates a random token storing only its `SHA-256` `token_hash`, and dispatches the notification inside `DB::transaction()`.
+7. [OwnerInvitation.php](../../app/Models/OwnerInvitation.php) — hides `token_hash`, defines relationships, and checks 48-hour expiry via `isExpired()` / `effectiveStatus()`.
+8. [OwnerInvitationNotification.php](../../app/Notifications/Onboarding/OwnerInvitationNotification.php) — `via()` and `toMail()`: `ShouldQueue` with `afterCommit()` and `$tries = 3` (ensures rolled-back issuances send zero emails).
+9. [index.blade.php](../../resources/views/platform/invitations/index.blade.php) — platform invitations UI (never renders plain tokens).
 
     **Tests:** [OwnerInvitationLifecycleTest.php](../../tests/Feature/P1/OwnerInvitationLifecycleTest.php)
 
 ---
-
 
 ## 4. Invitation Acceptance, 336-Hour Trial & Replay Protection
 
@@ -61,14 +58,14 @@ Opens an invitation link, atomically provisions `BillingAccount` + `Gym` + `User
 
 1. [web.php](../../routes/web.php) — `onboarding.invitations.show` and `onboarding.invitations.store` (`throttle:sensitive`).
 2. [OwnerInvitationAcceptanceController.php](../../app/Http/Controllers/Web/Onboarding/OwnerInvitationAcceptanceController.php) — `show()` and `store()`: short-circuits authenticated owner replay before form validation, runs acceptance, logs in the new owner, and regenerates the session.
-3. [AcceptOwnerInvitationRequest.php](../../app/Http/Requests/Web/Onboarding/AcceptOwnerInvitationRequest.php) — validates `gym_name`, `owner_name`, `password`, `tier`, and `timezone:all`.
-4. [GymOnboardingService.php](../../app/Services/Onboarding/GymOnboardingService.php) — core onboarding logic:
+4. [AcceptOwnerInvitationRequest.php](../../app/Http/Requests/Web/Onboarding/AcceptOwnerInvitationRequest.php) — spreads `GymRules::NAME`, `UserRules::NAME`, `UserRules::newPassword()`, `GymRules::tier()`, and `GymRules::TIMEZONE`.
+5. [GymOnboardingService.php](../../app/Services/Onboarding/GymOnboardingService.php) — core onboarding logic:
     - `inspectForDisplay()` & `isAcceptingOwnerReplay()`: permits replay only for the authenticated accepting owner; returns generic `410` (`HttpStatus::GONE`) to unauthenticated or foreign visitors without disclosing gym/owner details, and `404`/`409`/`410` for invalid states.
     - `accept()` & `claimPendingInvitation()`: uses `lockForUpdate()` plus a conditional `UPDATE` (`status = 'pending'`, `accepted_at IS NULL`, `expires_at > now`) so concurrent attempts yield at most one winner.
     - `provisionGymTenant()`: atomically creates the three records with `trial_starts_at` and `trial_ends_at = +336h` in `UTC`.
-5. [SubscriptionTier.php](../../app/Enums/Billing/SubscriptionTier.php) — authoritative PRD §4.5.1 limits (`150/3/1`, `500/10/1`, `unlimited`).
-6. [BillingAccount.php](../../app/Models/BillingAccount.php) & [Gym.php](../../app/Models/Gym.php) — stores tier/trial window and exposes `trialStartsAtLocal()` / `trialEndsAtLocal()` via `setTimezone($this->timezone)` so DST transitions preserve the exact 336-hour duration.
-7. Views & status: [accept.blade.php](../../resources/views/onboarding/accept.blade.php), [invitation-invalid.blade.php](../../resources/views/onboarding/invitation-invalid.blade.php), and [HttpStatus.php](../../app/Enums/Http/HttpStatus.php) (`GONE = 410`).
+6. [SubscriptionTier.php](../../app/Enums/Billing/SubscriptionTier.php) — authoritative PRD §4.5.1 limits (`150/3/1`, `500/10/1`, `unlimited`).
+7. [BillingAccount.php](../../app/Models/BillingAccount.php) & [Gym.php](../../app/Models/Gym.php) — stores tier/trial window and exposes `trialStartsAtLocal()` / `trialEndsAtLocal()` via `setTimezone($this->timezone)` so DST transitions preserve the exact 336-hour duration.
+8. Views & status: [accept.blade.php](../../resources/views/onboarding/accept.blade.php), [invitation-invalid.blade.php](../../resources/views/onboarding/invitation-invalid.blade.php), and [HttpStatus.php](../../app/Enums/Http/HttpStatus.php) (`GONE = 410`).
 
     **Tests:** [OwnerInvitationLifecycleTest.php](../../tests/Feature/P1/OwnerInvitationLifecycleTest.php)
 
@@ -101,7 +98,7 @@ Lists provisioned gyms and supports searching by gym or owner metadata without e
 2. [GymController.php](../../app/Http/Controllers/Web/Platform/GymController.php) — `index()`: eager-loads `billingAccount` and `owner` and filters by gym `name`/`slug` or owner `name`/`email`.
 3. [index.blade.php](../../resources/views/platform/gyms/index.blade.php) — renders SaaS tier, timezone, and local/UTC trial end.
 
-   **Tests:** [TenantIsolationTest.php](../../tests/Feature/P1/TenantIsolationTest.php)
+    **Tests:** [TenantIsolationTest.php](../../tests/Feature/P1/TenantIsolationTest.php)
 
 ---
 
@@ -112,7 +109,7 @@ Lists provisioned gyms and supports searching by gym or owner metadata without e
     - [create_gyms_table](../../database/migrations/2026_12_02_140152_create_gyms_table.php)
     - [create_owner_invitations_table](../../database/migrations/2026_12_02_140153_create_owner_invitations_table.php)
     - [add_gym_id_to_users_table](../../database/migrations/2026_12_02_140154_add_gym_id_to_users_table.php) — Note: [User.php](../../app/Models/User.php) intentionally does **not** use `BelongsToGym` because login/CLI lookups by email run before any tenant context exists.
-- **Shared layout & translations:** [portal.blade.php](../../resources/views/layouts/portal.blade.php) and `resources/lang/{en,ar}/{billing,onboarding,tenancy}.php` (Note: `SetAppLocale` is currently attached only to API routes in `bootstrap/app.php`).
+- **Shared layout, normalization & validation:** [portal.blade.php](../../resources/views/layouts/portal.blade.php), `resources/lang/{en,ar}/{billing,onboarding,tenancy}.php` (`SetAppLocale` is currently attached only to API routes in `bootstrap/app.php`), [NormalizesEmail.php](../../app/Traits/Normalizations/NormalizesEmail.php) (used by FormRequests, CLI, services, and `email()` mutators on [User.php](../../app/Models/User.php) and [OwnerInvitation.php](../../app/Models/OwnerInvitation.php)), and [GeneralRules.php](../../app/Validation/GeneralRules.php) / [UserRules.php](../../app/Validation/UserRules.php) / [GymRules.php](../../app/Validation/GymRules.php).
 
 ---
 
@@ -121,6 +118,6 @@ Lists provisioned gyms and supports searching by gym or owner metadata without e
 - **`UniqueConstraintViolationException` mapping in `GymOnboardingService::accept()`:** catches any unique-constraint violation during `provisionGymTenant()` and throws `email_already_registered` (`409`). Under a simultaneous `gyms.slug` collision for two owners using the exact same gym name, the losing request receives an email-conflict error instead of retrying slug generation.
 - **Validation order in `OwnerInvitationAcceptanceController::store()`:** `AcceptOwnerInvitationRequest` validates before `accept()` runs for non-replay requests, so submitting incomplete fields to an expired token redirects with validation errors (`302`) rather than `410`.
 - **Concurrent `OwnerInvitationService::issue()` calls:** no row lock exists on the email address when two SuperAdmins issue invitations for the same email at the exact same instant.
-- **`whereRaw('LOWER(email) = ?')` lookups:** used in `OwnerInvitationService`, `GymOnboardingService`, and `ProvisionSuperAdmin` for case-insensitive matching across SQLite and MySQL.
+- **Consistent email normalization:** [NormalizesEmail.php](../../app/Traits/Normalizations/NormalizesEmail.php) is enforced at FormRequest, CLI, service, and Eloquent mutator (`User`, `OwnerInvitation`) boundaries so queries use indexed `where('email', ...)` instead of `whereRaw('LOWER(email) = ?')`.
 - **`BelongsToGym` mass-query caveat:** write guards rely on Eloquent model events (`creating`/`updating`/`deleting`); mass `Model::query()->update(...)` bypasses model events (though the global `gym` scope still applies), and `DB::table(...)` bypasses both.
 - **Environment gap (`P1-A4`):** all **66** Pest tests pass and Mailpit + `queue:work database` verified delivery, rollback suppression, and retry recovery; executing `queue:work redis` remains pending until Docker Desktop or local `phpredis` is available.
