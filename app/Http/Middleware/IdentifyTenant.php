@@ -27,11 +27,7 @@ class IdentifyTenant
         if (! $user || $gymId === null || ! Gym::query()->whereKey($gymId)->exists()) {
             $this->tenantContext->clear();
 
-            if ($request->is('api/*') || $request->expectsJson()) {
-                throw new BusinessException(__('tenancy.missing_context'), HttpStatus::FORBIDDEN);
-            }
-
-            abort(HttpStatus::FORBIDDEN->value, __('tenancy.missing_context'));
+            throw new BusinessException(__('tenancy.missing_context'), HttpStatus::FORBIDDEN);
         }
 
         $this->tenantContext->set((int) $gymId);

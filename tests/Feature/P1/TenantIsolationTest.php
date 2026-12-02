@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 
@@ -240,4 +241,23 @@ it('supports reversible P1 migrations on populated data and preserves starter JW
         ->and(Schema::hasTable('owner_invitations'))->toBeTrue()
         ->and(Schema::hasTable('gyms'))->toBeTrue()
         ->and(Schema::hasTable('billing_accounts'))->toBeTrue();
+});
+
+it('renders missing tenant context as json 403 for api requests and html 403 for web requests via centralized handler', function (): void {
+    Route::middleware(['api', 'auth:api', 'tenant'])
+        ->get('/api/_test-tenant-missing', fn () => response()->json(['ok' => true]));
+
+    $orphanOwner = User::factory()->create(['role' => UserRole::OWNER->value, 'gym_id' => null]);
+
+    $webForbidden = actingAs($orphanOwner, 'web')->get(route('owner.dashboard'));
+    $webForbidden->assertForbidden();
+    expect($webForbidden->headers->get('Content-Type'))->not->toContain('application/json');
+
+    actingAs($orphanOwner, 'api')
+        ->getJson('/api/_test-tenant-missing')
+        ->assertForbidden()
+        ->assertJson([
+            'message' => __('tenancy.missing_context'),
+            'errors' => [__('tenancy.missing_context')],
+        ]);
 });

@@ -39,12 +39,12 @@ Allows `SUPER_ADMIN` to send single-use 48-hour owner invitation links without s
 **Reading path (in execution order):**
 
 1. [web.php](../../routes/web.php) — `platform.*` route group guarded by `auth:web` and `UserRole::middleware(UserRole::SUPER_ADMIN)`.
-3. [StoreOwnerInvitationRequest.php](../../app/Http/Requests/Web/Platform/StoreOwnerInvitationRequest.php) — uses `NormalizesEmail` in `prepareForValidation()` and spreads `UserRules::EMAIL` and `GymRules::NAME`.
-4. [OwnerInvitationController.php](../../app/Http/Controllers/Web/Platform/OwnerInvitationController.php) — `index()`, `store()`, `reissue()`: coordinates platform requests and maps `BusinessException` into session errors.
-6. [OwnerInvitationService.php](../../app/Services/Onboarding/OwnerInvitationService.php) — `issue()`, `reissue()`, `supersedePendingInvitations()`: uses `NormalizesEmail`, refuses already-registered `users` emails via `where('email', ...)`, supersedes older pending invites, generates a random token storing only its `SHA-256` `token_hash`, and dispatches the notification inside `DB::transaction()`.
-7. [OwnerInvitation.php](../../app/Models/OwnerInvitation.php) — hides `token_hash`, defines relationships, and checks 48-hour expiry via `isExpired()` / `effectiveStatus()`.
-8. [OwnerInvitationNotification.php](../../app/Notifications/Onboarding/OwnerInvitationNotification.php) — `via()` and `toMail()`: `ShouldQueue` with `afterCommit()` and `$tries = 3` (ensures rolled-back issuances send zero emails).
-9. [index.blade.php](../../resources/views/platform/invitations/index.blade.php) — platform invitations UI (never renders plain tokens).
+2. [StoreOwnerInvitationRequest.php](../../app/Http/Requests/Web/Platform/StoreOwnerInvitationRequest.php) — uses `NormalizesEmail` in `prepareForValidation()` and spreads `UserRules::EMAIL` and `GymRules::NAME`.
+3. [OwnerInvitationController.php](../../app/Http/Controllers/Web/Platform/OwnerInvitationController.php) — `index()`, `store()`, `reissue()`: coordinates platform requests and maps `BusinessException` into session errors.
+4. [OwnerInvitationService.php](../../app/Services/Onboarding/OwnerInvitationService.php) — `issue()`, `reissue()`, `supersedePendingInvitations()`: uses `NormalizesEmail`, refuses already-registered `users` emails via `where('email', ...)`, supersedes older pending invites, generates a random token storing only its `SHA-256` `token_hash`, and dispatches the notification inside `DB::transaction()`.
+5. [OwnerInvitation.php](../../app/Models/OwnerInvitation.php) — hides `token_hash`, defines relationships, and checks 48-hour expiry via `isExpired()` / `effectiveStatus()`.
+6. [OwnerInvitationNotification.php](../../app/Notifications/Onboarding/OwnerInvitationNotification.php) — `via()` and `toMail()`: `ShouldQueue` with `afterCommit()` and `$tries = 3` (ensures rolled-back issuances send zero emails).
+7. [index.blade.php](../../resources/views/platform/invitations/index.blade.php) — platform invitations UI (never renders plain tokens).
 
     **Tests:** [OwnerInvitationLifecycleTest.php](../../tests/Feature/P1/OwnerInvitationLifecycleTest.php)
 
@@ -58,14 +58,14 @@ Opens an invitation link, atomically provisions `BillingAccount` + `Gym` + `User
 
 1. [web.php](../../routes/web.php) — `onboarding.invitations.show` and `onboarding.invitations.store` (`throttle:sensitive`).
 2. [OwnerInvitationAcceptanceController.php](../../app/Http/Controllers/Web/Onboarding/OwnerInvitationAcceptanceController.php) — `show()` and `store()`: short-circuits authenticated owner replay before form validation, runs acceptance, logs in the new owner, and regenerates the session.
-4. [AcceptOwnerInvitationRequest.php](../../app/Http/Requests/Web/Onboarding/AcceptOwnerInvitationRequest.php) — spreads `GymRules::NAME`, `UserRules::NAME`, `UserRules::newPassword()`, `GymRules::tier()`, and `GymRules::TIMEZONE`.
-5. [GymOnboardingService.php](../../app/Services/Onboarding/GymOnboardingService.php) — core onboarding logic:
+3. [AcceptOwnerInvitationRequest.php](../../app/Http/Requests/Web/Onboarding/AcceptOwnerInvitationRequest.php) — spreads `GymRules::NAME`, `UserRules::NAME`, `UserRules::newPassword()`, `GymRules::tier()`, and `GymRules::TIMEZONE`.
+4. [GymOnboardingService.php](../../app/Services/Onboarding/GymOnboardingService.php) — core onboarding logic:
     - `inspectForDisplay()` & `isAcceptingOwnerReplay()`: permits replay only for the authenticated accepting owner; returns generic `410` (`HttpStatus::GONE`) to unauthenticated or foreign visitors without disclosing gym/owner details, and `404`/`409`/`410` for invalid states.
     - `accept()` & `claimPendingInvitation()`: uses `lockForUpdate()` plus a conditional `UPDATE` (`status = 'pending'`, `accepted_at IS NULL`, `expires_at > now`) so concurrent attempts yield at most one winner.
     - `provisionGymTenant()`: atomically creates the three records with `trial_starts_at` and `trial_ends_at = +336h` in `UTC`.
-6. [SubscriptionTier.php](../../app/Enums/Billing/SubscriptionTier.php) — authoritative PRD §4.5.1 limits (`150/3/1`, `500/10/1`, `unlimited`).
-7. [BillingAccount.php](../../app/Models/BillingAccount.php) & [Gym.php](../../app/Models/Gym.php) — stores tier/trial window and exposes `trialStartsAtLocal()` / `trialEndsAtLocal()` via `setTimezone($this->timezone)` so DST transitions preserve the exact 336-hour duration.
-8. Views & status: [accept.blade.php](../../resources/views/onboarding/accept.blade.php), [invitation-invalid.blade.php](../../resources/views/onboarding/invitation-invalid.blade.php), and [HttpStatus.php](../../app/Enums/Http/HttpStatus.php) (`GONE = 410`).
+5. [SubscriptionTier.php](../../app/Enums/Billing/SubscriptionTier.php) — authoritative PRD §4.5.1 limits (`150/3/1`, `500/10/1`, `unlimited`).
+6. [BillingAccount.php](../../app/Models/BillingAccount.php) & [Gym.php](../../app/Models/Gym.php) — stores tier/trial window and exposes `trialStartsAtLocal()` / `trialEndsAtLocal()` via `setTimezone($this->timezone)` so DST transitions preserve the exact 336-hour duration.
+7. Views & status: [accept.blade.php](../../resources/views/onboarding/accept.blade.php), [invitation-invalid.blade.php](../../resources/views/onboarding/invitation-invalid.blade.php), and [HttpStatus.php](../../app/Enums/Http/HttpStatus.php) (`GONE = 410`).
 
     **Tests:** [OwnerInvitationLifecycleTest.php](../../tests/Feature/P1/OwnerInvitationLifecycleTest.php)
 
@@ -80,9 +80,9 @@ Allows returning owners to access only their own gym workspace and enforces fail
 1. [web.php](../../routes/web.php) & [bootstrap/app.php](../../bootstrap/app.php) — `owner.*` group protected by `auth:web`, `role:owner`, and the `'tenant'` alias (`IdentifyTenant`).
 2. [TenantContext.php](../../app/Services/Tenancy/TenantContext.php) — singleton holding the active `gymId` for the current execution unit.
 3. [AppServiceProvider.php](../../app/Providers/AppServiceProvider.php) — `configureTenantWorkerCleanup()`: clears `TenantContext` on `Queue::before`, `Queue::after`, and `Queue::failing` so workers never leak context across jobs.
-4. [IdentifyTenant.php](../../app/Http/Middleware/IdentifyTenant.php) — `handle()`: verifies `user->gym_id` exists in `gyms` (`403` when missing/invalid) and clears `TenantContext` inside `finally`.
-5. [GymDashboardController.php](../../app/Http/Controllers/Web/Owner/GymDashboardController.php) — `redirectToGym()` and `show()`: rejects foreign gym IDs (`403`) and renders [show.blade.php](../../resources/views/owner/gyms/show.blade.php).
-6. [BelongsToGym.php](../../app/Models/Concerns/BelongsToGym.php) — `bootBelongsToGym()`: fail-closed global read scope (`1 = 0` when context is missing), `creating`/`updating`/`deleting` ownership guards, plus `assertOwnedByCurrentGym()` and `existsInCurrentGymRule()`.
+6. [IdentifyTenant.php](../../app/Http/Middleware/IdentifyTenant.php) — `handle()`: verifies `user->gym_id` exists in `gyms` (throws `BusinessException` with `HttpStatus::FORBIDDEN` when missing/invalid, rendered centrally by [bootstrap/app.php](../../bootstrap/app.php)) and clears `TenantContext` inside `finally`.
+7. [GymDashboardController.php](../../app/Http/Controllers/Web/Owner/GymDashboardController.php) — `redirectToGym()` and `show()`: throws `BusinessException` (`403`) on foreign gym IDs and renders [show.blade.php](../../resources/views/owner/gyms/show.blade.php).
+8. [BelongsToGym.php](../../app/Models/Concerns/BelongsToGym.php) — `bootBelongsToGym()`: fail-closed global read scope (`1 = 0` when context is missing), `creating`/`updating`/`deleting` ownership guards, plus `assertOwnedByCurrentGym()` and `existsInCurrentGymRule()`.
 
     **Tests:** [TenantIsolationTest.php](../../tests/Feature/P1/TenantIsolationTest.php)
 

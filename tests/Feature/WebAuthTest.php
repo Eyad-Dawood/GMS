@@ -1,9 +1,13 @@
 <?php
 
 use App\Enums\Auth\UserRole;
+use App\Enums\Http\HttpStatus;
+use App\Exceptions\BusinessException;
 use App\Models\User;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\assertAuthenticatedAs;
@@ -87,5 +91,35 @@ test('role middleware still returns json 403 for api requests', function () {
         ->assertJson([
             'message' => __('auth.unauthorized_access'),
             'errors' => [__('auth.unauthorized_access')],
+        ]);
+});
+
+test('BusinessException extends HttpException, supports named args and headers, and is rendered centrally for web and api', function () {
+    $defaultException = new BusinessException(message: 'Bad input');
+    expect($defaultException)->toBeInstanceOf(HttpException::class)
+        ->and($defaultException->getStatus())->toBe(HttpStatus::BAD_REQUEST)
+        ->and($defaultException->getStatusCode())->toBe(400)
+        ->and(app(ExceptionHandler::class)->shouldReport($defaultException))->toBeFalse();
+
+    $customException = new BusinessException(
+        message: 'Custom error',
+        statusCode: HttpStatus::CONFLICT,
+        headers: ['X-Business-Header' => 'preserved'],
+    );
+
+    Route::middleware('web')->get('/_test-web-business-exception', fn () => throw $customException);
+    Route::middleware('api')->get('/api/_test-api-business-exception', fn () => throw $customException);
+
+    $webResponse = get('/_test-web-business-exception');
+    $webResponse->assertStatus(409)
+        ->assertHeader('X-Business-Header', 'preserved');
+    expect($webResponse->headers->get('Content-Type'))->not->toContain('application/json');
+
+    $apiResponse = $this->getJson('/api/_test-api-business-exception');
+    $apiResponse->assertStatus(409)
+        ->assertHeader('X-Business-Header', 'preserved')
+        ->assertJson([
+            'message' => 'Custom error',
+            'errors' => ['Custom error'],
         ]);
 });

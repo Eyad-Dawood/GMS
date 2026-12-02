@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web\Owner;
 
 use App\Enums\Http\HttpStatus;
+use App\Exceptions\BusinessException;
 use App\Http\Controllers\Controller;
 use App\Models\Gym;
 use App\Services\Tenancy\TenantContext;
@@ -34,7 +35,7 @@ class GymDashboardController extends Controller
             || (int) $gym->id !== $activeTenantId
             || (int) $request->user('web')?->gym_id !== (int) $gym->id
         ) {
-            abort(HttpStatus::FORBIDDEN->value, __('auth.unauthorized_access'));
+            throw new BusinessException(__('auth.unauthorized_access'), HttpStatus::FORBIDDEN);
         }
 
         $gym->load('billingAccount');

@@ -23,11 +23,7 @@ class CheckUserRole
         $userRole = $user?->role instanceof BackedEnum ? $user->role->value : $user?->role;
 
         if (! $user || ! in_array($userRole, $roleArray, true)) {
-            if ($request->is('api/*') || $request->expectsJson()) {
-                throw new BusinessException(__('auth.unauthorized_access'), HttpStatus::FORBIDDEN);
-            }
-
-            abort(HttpStatus::FORBIDDEN->value, __('auth.unauthorized_access'));
+            throw new BusinessException(__('auth.unauthorized_access'), HttpStatus::FORBIDDEN);
         }
 
         return $next($request);

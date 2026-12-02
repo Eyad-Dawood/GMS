@@ -34,21 +34,23 @@ return Application::configure(basePath: dirname(__DIR__))
             SetAppLocale::class,
         ]);
     })->withExceptions(function (Exceptions $exceptions): void {
+        $shouldRenderJson = static fn (Request $request): bool => $request->is('api/*') || $request->expectsJson();
+
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request, Throwable $e) => $request->is('api/*') || $request->expectsJson()
+            fn (Request $request, Throwable $e): bool => $shouldRenderJson($request)
         );
 
-        $exceptions->render(function (BusinessException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (BusinessException $e, Request $request) use ($shouldRenderJson) {
+            if ($shouldRenderJson($request)) {
                 return response()->json([
                     'message' => $e->getMessage(),
                     'errors' => [$e->getMessage()],
-                ], $e->getStatusCode());
+                ], $e->getStatusCode(), $e->getHeaders());
             }
         });
 
-        $exceptions->render(function (TokenExpiredException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (TokenExpiredException $e, Request $request) use ($shouldRenderJson) {
+            if ($shouldRenderJson($request)) {
                 return response()->json([
                     'message' => __('auth.unauthenticated'),
                     'errors' => [__('auth.token_expired')],
@@ -56,8 +58,8 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (TokenInvalidException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (TokenInvalidException $e, Request $request) use ($shouldRenderJson) {
+            if ($shouldRenderJson($request)) {
                 return response()->json([
                     'message' => __('auth.unauthenticated'),
                     'errors' => [__('auth.token_invalid')],
@@ -65,8 +67,8 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (JWTException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (JWTException $e, Request $request) use ($shouldRenderJson) {
+            if ($shouldRenderJson($request)) {
                 return response()->json([
                     'message' => __('auth.unauthenticated'),
                     'errors' => [__('auth.token_error')],
@@ -74,8 +76,8 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (AuthenticationException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (AuthenticationException $e, Request $request) use ($shouldRenderJson) {
+            if ($shouldRenderJson($request)) {
                 return response()->json([
                     'message' => __('auth.unauthenticated'),
                     'errors' => [__('auth.unauthenticated')],
@@ -83,8 +85,8 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) use ($shouldRenderJson) {
+            if ($shouldRenderJson($request)) {
                 return response()->json([
                     'message' => __('http-statuses.429'),
                     'errors' => [__('http-statuses.429')],
