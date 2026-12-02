@@ -12,6 +12,7 @@ use App\Notifications\Onboarding\OwnerInvitationNotification;
 use App\Traits\Normalizations\NormalizesEmail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 
 class OwnerInvitationService
 {
@@ -21,6 +22,7 @@ class OwnerInvitationService
      * Issue a new single-use 48-hour owner invitation, superseding any prior pending invitation for that email.
      *
      * @throws BusinessException
+     * @throws ValidationException
      */
     public function issue(User $superAdmin, string $email, string $gymName): OwnerInvitation
     {
@@ -66,6 +68,7 @@ class OwnerInvitationService
      * Reissue a pending or expired invitation, invalidating any earlier link for the same email.
      *
      * @throws BusinessException
+     * @throws ValidationException
      */
     public function reissue(User $superAdmin, OwnerInvitation $invitation): OwnerInvitation
     {
@@ -97,12 +100,14 @@ class OwnerInvitationService
     /**
      * Refuse new-owner invitation issuance if an account with the email already exists.
      *
-     * @throws BusinessException
+     * @throws ValidationException
      */
     protected function ensureEmailNotRegistered(string $normalizedEmail): void
     {
         if (User::query()->where('email', $normalizedEmail)->exists()) {
-            throw new BusinessException(__('onboarding.email_already_registered'), HttpStatus::UNPROCESSABLE_ENTITY);
+            throw ValidationException::withMessages([
+                'email' => [__('onboarding.email_already_registered')],
+            ]);
         }
     }
 

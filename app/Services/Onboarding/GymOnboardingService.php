@@ -27,23 +27,19 @@ class GymOnboardingService
      * Inspect an invitation token for display without disclosing accepted outcomes to unauthenticated or foreign visitors.
      *
      * @return array{
-     *     outcome: 'pending'|'replay'|'invalid',
-     *     invitation?: OwnerInvitation,
-     *     gym?: Gym,
-     *     http_status?: HttpStatus,
-     *     message?: string
+     *     outcome: 'pending'|'replay',
+     *     invitation: OwnerInvitation,
+     *     gym?: Gym
      * }
+     *
+     * @throws BusinessException
      */
     public function inspectForDisplay(string $plainToken, ?User $actingUser): array
     {
         $invitation = $this->invitationService->findByPlainToken($plainToken);
 
         if (! $invitation) {
-            return [
-                'outcome' => 'invalid',
-                'http_status' => HttpStatus::NOT_FOUND,
-                'message' => __('onboarding.invitation_unavailable'),
-            ];
+            throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::NOT_FOUND);
         }
 
         if ($invitation->status === OwnerInvitationStatus::ACCEPTED) {
@@ -57,35 +53,19 @@ class GymOnboardingService
                 ];
             }
 
-            return [
-                'outcome' => 'invalid',
-                'http_status' => HttpStatus::GONE,
-                'message' => __('onboarding.invitation_unavailable'),
-            ];
+            throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::GONE);
         }
 
         if ($invitation->status === OwnerInvitationStatus::SUPERSEDED) {
-            return [
-                'outcome' => 'invalid',
-                'http_status' => HttpStatus::GONE,
-                'message' => __('onboarding.invitation_superseded'),
-            ];
+            throw new BusinessException(__('onboarding.invitation_superseded'), HttpStatus::GONE);
         }
 
         if ($invitation->isExpired()) {
-            return [
-                'outcome' => 'invalid',
-                'http_status' => HttpStatus::GONE,
-                'message' => __('onboarding.invitation_expired'),
-            ];
+            throw new BusinessException(__('onboarding.invitation_expired'), HttpStatus::GONE);
         }
 
         if ($this->emailAlreadyRegistered($invitation->email)) {
-            return [
-                'outcome' => 'invalid',
-                'http_status' => HttpStatus::CONFLICT,
-                'message' => __('onboarding.email_already_registered'),
-            ];
+            throw new BusinessException(__('onboarding.email_already_registered'), HttpStatus::CONFLICT);
         }
 
         return [

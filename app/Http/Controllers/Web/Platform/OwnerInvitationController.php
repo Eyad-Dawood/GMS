@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Web\Platform;
 
-use App\Exceptions\BusinessException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\Platform\StoreOwnerInvitationRequest;
 use App\Models\OwnerInvitation;
@@ -41,17 +40,11 @@ class OwnerInvitationController extends Controller
         /** @var User $superAdmin */
         $superAdmin = $request->user('web');
 
-        try {
-            $invitation = $this->invitationService->issue(
-                superAdmin: $superAdmin,
-                email: $validated['email'],
-                gymName: $validated['gym_name'],
-            );
-        } catch (BusinessException $e) {
-            return back()
-                ->withErrors(['email' => $e->getMessage()])
-                ->withInput();
-        }
+        $invitation = $this->invitationService->issue(
+            superAdmin: $superAdmin,
+            email: $validated['email'],
+            gymName: $validated['gym_name'],
+        );
 
         return redirect()
             ->route('platform.invitations.index')
@@ -66,11 +59,7 @@ class OwnerInvitationController extends Controller
         /** @var User $superAdmin */
         $superAdmin = $request->user('web');
 
-        try {
-            $fresh = $this->invitationService->reissue($superAdmin, $invitation);
-        } catch (BusinessException $e) {
-            return back()->withErrors(['invitation' => $e->getMessage()]);
-        }
+        $fresh = $this->invitationService->reissue($superAdmin, $invitation);
 
         return redirect()
             ->route('platform.invitations.index')

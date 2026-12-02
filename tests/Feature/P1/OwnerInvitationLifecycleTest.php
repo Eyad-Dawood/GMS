@@ -10,10 +10,12 @@ use App\Models\OwnerInvitation;
 use App\Models\User;
 use App\Notifications\Onboarding\OwnerInvitationNotification;
 use App\Services\Onboarding\GymOnboardingService;
+use App\Services\Onboarding\OwnerInvitationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\get;
@@ -342,4 +344,52 @@ it('produces a single result on competing acceptance attempts and leaves zero pa
         ->and(BillingAccount::query()->where('name', 'Rollback Gym')->exists())->toBeFalse()
         ->and(User::query()->where('email', 'rollback@example.com')->exists())->toBeFalse()
         ->and($rollbackIssued['invitation']->fresh()->status)->toBe(OwnerInvitationStatus::PENDING);
+});
+
+it('propagates ValidationException for registered email conflicts and BusinessException statuses through the centralized handler', function (): void {
+    Notification::fake();
+
+    $superAdmin = User::factory()->superAdmin()->create();
+    $nonSuperAdmin = User::factory()->admin()->create();
+    User::factory()->create(['email' => 'taken-service@example.com']);
+
+    $service = app(OwnerInvitationService::class);
+
+    expect(fn () => $service->issue($nonSuperAdmin, 'any@example.com', 'Unauthorized Gym'))
+        ->toThrow(BusinessException::class);
+
+    expect(fn () => $service->issue($superAdmin, 'taken-service@example.com', 'Conflict Gym'))
+        ->toThrow(ValidationException::class);
+
+    // Reissuing an already-accepted invitation propagates BusinessException (409) without turning it into an email error.
+    $acceptedInvitation = OwnerInvitation::factory()->create([
+        'invited_by_user_id' => $superAdmin->id,
+        'status' => OwnerInvitationStatus::ACCEPTED,
+        'accepted_at' => now()->utc(),
+    ]);
+
+    $acceptedReissue = actingAs($superAdmin, 'web')
+        ->from(route('platform.invitations.index'))
+        ->post(route('platform.invitations.reissue', $acceptedInvitation));
+
+    $acceptedReissue->assertStatus(409)
+        ->assertSee(__('onboarding.invitation_already_accepted'));
+
+    // Reissuing a pending invitation whose email became registered redirects back with an email ValidationException.
+    $pendingInvitation = OwnerInvitation::factory()->create([
+        'invited_by_user_id' => $superAdmin->id,
+        'email' => 'later-registered@example.com',
+        'status' => OwnerInvitationStatus::PENDING,
+    ]);
+    User::factory()->create(['email' => 'later-registered@example.com']);
+
+    actingAs($superAdmin, 'web')
+        ->from(route('platform.invitations.index'))
+        ->post(route('platform.invitations.reissue', $pendingInvitation))
+        ->assertRedirect(route('platform.invitations.index'))
+        ->assertSessionHasErrors('email');
+
+    // Unknown invitation token renders 404 via the centralized handler.
+    get(route('onboarding.invitations.show', ['token' => 'nonexistent-token']))
+        ->assertNotFound();
 });

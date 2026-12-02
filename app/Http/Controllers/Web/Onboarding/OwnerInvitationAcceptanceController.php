@@ -3,8 +3,6 @@
 namespace App\Http\Controllers\Web\Onboarding;
 
 use App\Enums\Billing\SubscriptionTier;
-use App\Enums\Http\HttpStatus;
-use App\Exceptions\BusinessException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\Onboarding\AcceptOwnerInvitationRequest;
 use App\Models\User;
@@ -24,7 +22,7 @@ class OwnerInvitationAcceptanceController extends Controller
     ) {}
 
     /**
-     * Render the invitation acceptance form, replay the owner's existing gym, or show a safe refusal.
+     * Render the invitation acceptance form or replay the accepting owner's existing gym.
      */
     public function show(Request $request, string $token): Response|RedirectResponse
     {
@@ -38,15 +36,6 @@ class OwnerInvitationAcceptanceController extends Controller
                 ->with('status', __('onboarding.invitation_already_completed'));
         }
 
-        if ($inspection['outcome'] === 'invalid') {
-            /** @var HttpStatus $status */
-            $status = $inspection['http_status'] ?? HttpStatus::GONE;
-
-            return response()->view('onboarding.invitation-invalid', [
-                'message' => $inspection['message'] ?? __('onboarding.invitation_unavailable'),
-            ], $status->value);
-        }
-
         return response()->view('onboarding.accept', [
             'invitation' => $inspection['invitation'],
             'token' => $token,
@@ -58,7 +47,7 @@ class OwnerInvitationAcceptanceController extends Controller
     /**
      * Accept a valid single-use owner invitation or replay an already-completed onboarding for the accepting owner.
      */
-    public function store(Request $request, string $token): Response|RedirectResponse
+    public function store(Request $request, string $token): RedirectResponse
     {
         /** @var User|null $actingUser */
         $actingUser = $request->user('web');
@@ -77,13 +66,7 @@ class OwnerInvitationAcceptanceController extends Controller
         $validatedRequest = app(AcceptOwnerInvitationRequest::class);
         $validated = $validatedRequest->validated();
 
-        try {
-            $result = $this->onboardingService->accept($token, $validated, $actingUser);
-        } catch (BusinessException $e) {
-            return response()->view('onboarding.invitation-invalid', [
-                'message' => $e->getMessage(),
-            ], $e->getStatusCode());
-        }
+        $result = $this->onboardingService->accept($token, $validated, $actingUser);
 
         if (! $result['replayed']) {
             Auth::guard('web')->login($result['owner']);
