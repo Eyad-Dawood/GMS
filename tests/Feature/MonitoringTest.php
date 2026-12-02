@@ -40,7 +40,7 @@ test('health endpoint returns 404 when disabled via config', function () {
         ->assertNotFound()
         ->assertJson([
             'message' => __('http-statuses.404'),
-            'errors' => [__('http-statuses.404')],
+            'errors' => [],
         ]);
 });
 

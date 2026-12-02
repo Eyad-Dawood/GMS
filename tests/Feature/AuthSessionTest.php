@@ -22,7 +22,7 @@ it('returns standardized message and errors envelope on invalid login credential
     ])->assertStatus(401)
         ->assertJson([
             'message' => __('auth.invalid_credentials'),
-            'errors' => [__('auth.invalid_credentials')],
+            'errors' => [],
         ]);
 
     postJson('/api/auth/login', [
@@ -32,7 +32,7 @@ it('returns standardized message and errors envelope on invalid login credential
         ->assertStatus(401)
         ->assertJson([
             'message' => __('auth.invalid_credentials', [], 'ar'),
-            'errors' => [__('auth.invalid_credentials', [], 'ar')],
+            'errors' => [],
         ]);
 });
 

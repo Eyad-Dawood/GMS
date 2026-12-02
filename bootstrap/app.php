@@ -35,62 +35,48 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })->withExceptions(function (Exceptions $exceptions): void {
         $shouldRenderJson = static fn (Request $request): bool => $request->is('api/*') || $request->expectsJson();
+        $renderJsonError = static fn (string $message, int $status, array $headers = []) => response()->json([
+            'message' => $message,
+            'errors' => (object) [],
+        ], $status, $headers);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request, Throwable $e): bool => $shouldRenderJson($request)
         );
 
-        $exceptions->render(function (BusinessException $e, Request $request) use ($shouldRenderJson) {
+        $exceptions->render(function (BusinessException $e, Request $request) use ($shouldRenderJson, $renderJsonError) {
             if ($shouldRenderJson($request)) {
-                return response()->json([
-                    'message' => $e->getMessage(),
-                    'errors' => [$e->getMessage()],
-                ], $e->getStatusCode(), $e->getHeaders());
+                return $renderJsonError($e->getMessage(), $e->getStatusCode(), $e->getHeaders());
             }
         });
 
-        $exceptions->render(function (TokenExpiredException $e, Request $request) use ($shouldRenderJson) {
+        $exceptions->render(function (TokenExpiredException $e, Request $request) use ($shouldRenderJson, $renderJsonError) {
             if ($shouldRenderJson($request)) {
-                return response()->json([
-                    'message' => __('auth.unauthenticated'),
-                    'errors' => [__('auth.token_expired')],
-                ], HttpStatus::UNAUTHORIZED->value);
+                return $renderJsonError(__('auth.token_expired'), HttpStatus::UNAUTHORIZED->value);
             }
         });
 
-        $exceptions->render(function (TokenInvalidException $e, Request $request) use ($shouldRenderJson) {
+        $exceptions->render(function (TokenInvalidException $e, Request $request) use ($shouldRenderJson, $renderJsonError) {
             if ($shouldRenderJson($request)) {
-                return response()->json([
-                    'message' => __('auth.unauthenticated'),
-                    'errors' => [__('auth.token_invalid')],
-                ], HttpStatus::UNAUTHORIZED->value);
+                return $renderJsonError(__('auth.token_invalid'), HttpStatus::UNAUTHORIZED->value);
             }
         });
 
-        $exceptions->render(function (JWTException $e, Request $request) use ($shouldRenderJson) {
+        $exceptions->render(function (JWTException $e, Request $request) use ($shouldRenderJson, $renderJsonError) {
             if ($shouldRenderJson($request)) {
-                return response()->json([
-                    'message' => __('auth.unauthenticated'),
-                    'errors' => [__('auth.token_error')],
-                ], HttpStatus::UNAUTHORIZED->value);
+                return $renderJsonError(__('auth.token_error'), HttpStatus::UNAUTHORIZED->value);
             }
         });
 
-        $exceptions->render(function (AuthenticationException $e, Request $request) use ($shouldRenderJson) {
+        $exceptions->render(function (AuthenticationException $e, Request $request) use ($shouldRenderJson, $renderJsonError) {
             if ($shouldRenderJson($request)) {
-                return response()->json([
-                    'message' => __('auth.unauthenticated'),
-                    'errors' => [__('auth.unauthenticated')],
-                ], HttpStatus::UNAUTHORIZED->value);
+                return $renderJsonError(__('auth.unauthenticated'), HttpStatus::UNAUTHORIZED->value);
             }
         });
 
-        $exceptions->render(function (ThrottleRequestsException $e, Request $request) use ($shouldRenderJson) {
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) use ($shouldRenderJson, $renderJsonError) {
             if ($shouldRenderJson($request)) {
-                return response()->json([
-                    'message' => __('http-statuses.429'),
-                    'errors' => [__('http-statuses.429')],
-                ], HttpStatus::TOO_MANY_REQUESTS->value, $e->getHeaders());
+                return $renderJsonError(__('http-statuses.429'), HttpStatus::TOO_MANY_REQUESTS->value, $e->getHeaders());
             }
         });
 

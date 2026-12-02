@@ -65,6 +65,6 @@ it('forbids non-admin users from registering an admin', function (): void {
         ->assertForbidden()
         ->assertJson([
             'message' => __('auth.unauthorized_access'),
-            'errors' => [__('auth.unauthorized_access')],
+            'errors' => [],
         ]);
 });

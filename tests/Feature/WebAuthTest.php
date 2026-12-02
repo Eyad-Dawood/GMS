@@ -90,7 +90,7 @@ test('role middleware still returns json 403 for api requests', function () {
         ->assertForbidden()
         ->assertJson([
             'message' => __('auth.unauthorized_access'),
-            'errors' => [__('auth.unauthorized_access')],
+            'errors' => [],
         ]);
 });
 
@@ -120,6 +120,7 @@ test('BusinessException extends HttpException, supports named args and headers, 
         ->assertHeader('X-Business-Header', 'preserved')
         ->assertJson([
             'message' => 'Custom error',
-            'errors' => ['Custom error'],
+            'errors' => [],
         ]);
+    expect($apiResponse->getContent())->toContain('"errors":{}');
 });

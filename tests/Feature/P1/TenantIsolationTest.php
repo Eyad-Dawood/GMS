@@ -258,6 +258,6 @@ it('renders missing tenant context as json 403 for api requests and html 403 for
         ->assertForbidden()
         ->assertJson([
             'message' => __('tenancy.missing_context'),
-            'errors' => [__('tenancy.missing_context')],
+            'errors' => [],
         ]);
 });

@@ -37,7 +37,7 @@ it('throttles sensitive endpoints using the centralized sensitive limit', functi
         ->assertHeader('Retry-After')
         ->assertJson([
             'message' => __('http-statuses.429'),
-            'errors' => [__('http-statuses.429')],
+            'errors' => [],
         ]);
 });
 
@@ -59,7 +59,7 @@ it('throttles otp resend endpoints using the centralized otp_resend limit', func
     ])->assertStatus(429)
         ->assertJson([
             'message' => __('http-statuses.429'),
-            'errors' => [__('http-statuses.429')],
+            'errors' => [],
         ]);
 });
 
@@ -82,7 +82,7 @@ it('throttles general api endpoints using the centralized api limit', function (
         ->assertStatus(429)
         ->assertJson([
             'message' => __('http-statuses.429'),
-            'errors' => [__('http-statuses.429')],
+            'errors' => [],
         ]);
 });
 
@@ -130,6 +130,6 @@ it('returns localized 429 messages based on Accept-Language header', function ()
         ->assertStatus(429)
         ->assertJson([
             'message' => __('http-statuses.429', [], 'ar'),
-            'errors' => [__('http-statuses.429', [], 'ar')],
+            'errors' => [],
         ]);
 });
