@@ -83,7 +83,7 @@ For the §8 MVP checkpoint, reconcile the named core items, safeguards, API hand
 
 **Status**
 
-Completed (agent verification closed 2026-12-03). P1 implementation, Blade portals, tenant boundary, P1-A1–P1-A4, G1–G6, Pint, Vite build, Mailpit + `database` queue worker, and Docker Compose Redis worker (`phpredis` + `redis:7-alpine`) checks all passed. P1-U1–P1-U5 remain pending human acceptance.
+Completed (2026-12-03). P1 implementation, Blade portals, tenant boundary, agent checks (`P1-A1`–`P1-A4`), shared gates (`G1`–`G6`), Pint, Vite build, Mailpit + `database` queue worker, Docker Compose Redis worker (`phpredis` + `redis:7-alpine`), and human acceptance scenarios (`P1-U1`–`P1-U5`, confirmed by user on 2026-12-03) are complete. Release acceptance remains tracked separately per G5.
 
 **Objective**
 
@@ -124,11 +124,11 @@ An owner can return to their own gym after sign-in. A SuperAdmin can locate it t
 
 **User Acceptance Testing Checklist**
 
-- [ ] <a id="p1-u1"></a>**P1-U1** As the privately provisioned SuperAdmin, email a new owner. As that owner, accept, choose a tier and enter the gym timezone. Sign out and back in. Verify the correct gym, tier and local trial end against the supplied acceptance time plus 336 hours.
-- [ ] <a id="p1-u2"></a>**P1-U2** As the invited owner, try an expired 48-hour link and a link superseded by reissue. Both refuse onboarding. Accept the current link and revisit it authenticated as that owner. See the original gym and trial once. A signed-out visitor cannot retrieve that outcome.
-- [ ] <a id="p1-u3"></a>**P1-U3** As an owner of gym A, open gym B’s copied management link. Access is denied. As SuperAdmin, locate both gyms without seeing their private operational data.
-- [ ] <a id="p1-u4"></a>**P1-U4** As a different invited owner, choose a different tier. Its trial shows that tier’s PRD limits. A pending invitation alone shows no running trial.
-- [ ] <a id="p1-u5"></a>**P1-U5** As SuperAdmin, try an existing account’s address. With a different disposable invitation, arrange for its address to become registered before acceptance. Both new-owner attempts are refused and neither grants access or starts a trial.
+- [x] <a id="p1-u1"></a>**P1-U1** As the privately provisioned SuperAdmin, email a new owner. As that owner, accept, choose a tier and enter the gym timezone. Sign out and back in. Verify the correct gym, tier and local trial end against the supplied acceptance time plus 336 hours.
+- [x] <a id="p1-u2"></a>**P1-U2** As the invited owner, try an expired 48-hour link and a link superseded by reissue. Both refuse onboarding. Accept the current link and revisit it authenticated as that owner. See the original gym and trial once. A signed-out visitor cannot retrieve that outcome.
+- [x] <a id="p1-u3"></a>**P1-U3** As an owner of gym A, open gym B’s copied management link. Access is denied. As SuperAdmin, locate both gyms without seeing their private operational data.
+- [x] <a id="p1-u4"></a>**P1-U4** As a different invited owner, choose a different tier. Its trial shows that tier’s PRD limits. A pending invitation alone shows no running trial.
+- [x] <a id="p1-u5"></a>**P1-U5** As SuperAdmin, try an existing account’s address. With a different disposable invitation, arrange for its address to become registered before acceptance. Both new-owner attempts are refused and neither grants access or starts a trial.
 
 **Definition of Done**
 

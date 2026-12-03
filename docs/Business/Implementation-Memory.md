@@ -4,10 +4,10 @@ Use this file to recover state between sessions. Verify claims against the [PRD]
 
 ## Current project state
 
-- **Implementation** — **P1 is Completed (agent verification)** (implemented end-to-end on branch `main` through commit `1a972ed`, with `P1-A4` Redis worker verification closed on `2026-12-03`; P2–P26 including P4a remain Not Started). P1 code, migrations, Blade portals, tenant boundary, automated tests, and Redis worker checks are complete.
+- **Implementation** — **P1 is Completed** (implemented end-to-end on branch `main` through commit `1a972ed`; agent verification and human UAT `P1-U1`–`P1-U5` closed on `2026-12-03`; P2–P26 including P4a remain Not Started). P1 code, migrations, Blade portals, tenant boundary, automated tests, Redis worker checks, and human UAT are complete.
 - **Automated and integration verification** — Full Pest suite passes: **84 passed, 589 assertions** (`php artisan test --compact`), `vendor/bin/pint --dirty --format agent` passed, and `npm run build` passed. Mailpit SMTP + `queue:work database` and isolated Docker Compose `app`/`worker`/`redis:7-alpine`/`mysql:8.0` (`phpredis` + `axllent/mailpit`) both verified committed send, rolled-back suppression, and transient-failure retry recovery for `P1-A4`.
-- **Human acceptance** — All P1 human scenarios (`P1-U1`–`P1-U5`) and P2–P26 UAT, external Flutter/hardware evidence, and release sign-offs remain pending.
-- **Business decisions** — U01–U12 are confirmed. D03–D27 retain open fragments only for their named capabilities. No new dependencies or unapproved exceptions were introduced in P1. Next action: obtain human sign-off on `P1-U1`–`P1-U5` and settle open `D04` fragments before starting P2.
+- **Human acceptance** — P1 human scenarios (`P1-U1`–`P1-U5`) confirmed by the user on `2026-12-03`. P2–P26 UAT, external Flutter/hardware evidence, and release sign-offs remain pending.
+- **Business decisions** — U01–U12 are confirmed. D03–D27 retain open fragments only for their named capabilities. No new dependencies or unapproved exceptions were introduced in P1. Next action: clarify open `D04` fragments (SaaS pricing, trial conversion, billing events, grace/lock, and recovery) before starting `P2`, or start an independent slice once its decision fragments are confirmed.
 
 ### Documentation correction review
 
@@ -42,7 +42,7 @@ The documentation re-audit on 2026-12-02 found 27 slices and 55 required depende
 
 ### Phase 1 — Open a gym on a 14-day trial (2026-12-02)
 
-- **Identity and status** — Phase 1 (`P1`), 2026-12-02 (closed agent verification 2026-12-03), implementing agent on branch `main` (`1a972ed`). Agent state: **Completed** (`P1-A1`–`P1-A4` and `G1`–`G6` passed). Next concrete step: obtain user sign-off on `P1-U1`–`P1-U5` and clarify `D04` before starting `P2`.
+- **Identity and status** — Phase 1 (`P1`), 2026-12-02 (closed 2026-12-03), implementing agent on branch `main` (`1a972ed`). Status: **Completed** (`P1-A1`–`P1-A4`, `G1`–`G6`, and human UAT `P1-U1`–`P1-U5` confirmed by user on `2026-12-03`). Next concrete step: clarify open `D04` fragments and start `P2`.
 - **Business behavior** —
     - Private deployment bootstrap via `php artisan gms:provision-super-admin` provisions a verified `UserRole::SUPER_ADMIN` (`gym_id = null`), refusing duplicate emails and never elevating existing accounts. Legacy `UserRole::ADMIN`, `POST /api/auth/register-admin`, `RegistrationController::registerAdmin()`, and the starter seeded admin user were removed by user decision (2026-12-03), while `RegistrationController::register()` and `RegisterRequest` remain for future role registration; `DatabaseSeeder` creates zero accounts and `viewPulse` allows `UserRole::SUPER_ADMIN` only.
     - Authenticated `SUPER_ADMIN` signs in via `/login` -> redirects to `/platform/gyms` (SaaS metadata directory + search) and `/platform/invitations` (issue & reissue 48-hour single-use owner invitations). Issuing starts no trial and refuses emails already registered in `users`. Reissue supersedes prior pending links (`SUPERSEDED`).
@@ -66,13 +66,14 @@ The documentation re-audit on 2026-12-02 found 27 slices and 55 required depende
             1. Committed send: `OwnerInvitationService::issue()` created `#1` (`committed-redis-owner@gms.local`, `Atlas Iron Gym`); live `worker` processed `OwnerInvitationNotification` (`RUNNING` -> `DONE` in `173.63ms`), Mailpit received 1 message matching recipient, subject, `Onboarding reference: #1`, and `/invitations/{64-hex}` link format (without exposing tokens/credentials), with `gyms=0`, `billing_accounts=0`, `failed_jobs=0`, and empty Redis queues (`0`).
             2. Rolled-back suppression: `DB::transaction()` throwing `RuntimeException` after `issue()` for `rolledback-redis-owner@gms.local` (`Phantom Gym`) rolled back cleanly (`owner_invitations=1`, `rolledback_rows=0`, `failed_jobs=0`), left Redis queue/delayed/reserved keys at `0`, triggered zero worker attempts, and left Mailpit at `1` message.
             3. Transient failure & Redis retry recovery: Stopping `mailpit` before `issue()` for `retry-redis-owner@gms.local` (`Recovery Fitness Club`, `#3`) caused `worker` attempt 1 to `FAIL` (`14.26ms`, `Symfony\Component\Mailer\Exception\UnexpectedResponseException`), scheduling 1 delayed retry in Redis (`ZCARD laravel-database-queues:default:delayed = 1`, `failed_jobs = 0`); after restarting `mailpit` and waiting out the 10s backoff, `worker` automatically ran attempt 2 (`RUNNING` -> `DONE` in `14.84ms`), cleared Redis queues/delayed set (`0`), kept `failed_jobs=0`, and delivered `Onboarding reference: #3` to `retry-redis-owner@gms.local` (valid link format confirmed, zero secrets recorded). Disposable containers, volumes, and override config were torn down cleanly.
-- **Human UAT** — `P1-U1`: Pending · `P1-U2`: Pending · `P1-U3`: Pending · `P1-U4`: Pending · `P1-U5`: Pending.
+- **Human UAT** — `P1-U1` (Owner Onboarding): Confirmed (user, 2026-12-03) · `P1-U2` (Invitation Lifecycle): Confirmed (user, 2026-12-03) · `P1-U3` (Tenant Isolation): Confirmed (user, 2026-12-03) · `P1-U4` (Tier Entitlements): Confirmed (user, 2026-12-03) · `P1-U5` (Email Uniqueness): Confirmed (user, 2026-12-03).
 - **Handoff** —
     - Bootstrap & Pulse role: `UserRole::SUPER_ADMIN` (`gms:provision-super-admin`) is the sole platform and `viewPulse` role. Legacy `UserRole::ADMIN` and `POST /api/auth/register-admin` have been removed.
     - Entitlement source: `SubscriptionTier` backed enum consumed via `Gym::subscriptionTier()` / `Gym::entitlements()` reading `billing_accounts.subscription_tier`.
     - Tenant boundary: `TenantContext` + `IdentifyTenant` (`tenant` middleware) + `BelongsToGym` (global scope failing closed, `creating`/`updating`/`deleting` ownership guards, `assertOwnedByCurrentGym()`, `existsInCurrentGymRule()`).
     - Portal entry points: `/login`, `/platform/gyms`, `/platform/invitations`, `/invitations/{token}`, `/owner/dashboard`, `/owner/gyms/{gym}`.
-    - P1 agent verification (`P1-A1`–`P1-A4` and `G1`–`G6`) is complete. Remaining items before closing release/UAT: execute `P1-U1`–`P1-U5` human scenarios and resolve open `D04` fragments before starting `P2`.
+    - P1 is fully closed (`P1-A1`–`P1-A4`, `G1`–`G6`, and `P1-U1`–`P1-U5` confirmed on `2026-12-03`). Release-level acceptance remains open until MVP sign-off.
+    - Next phase (`P2` — Manage SaaS subscriptions and billing failures) requires resolving open `D04` fragments before implementation begins.
 
 For each completed **or interrupted** phase, append or update one dated record using the following fields. Never replace pending evidence with a prediction.
 
