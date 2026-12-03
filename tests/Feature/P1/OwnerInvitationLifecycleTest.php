@@ -1,5 +1,6 @@
 <?php
 
+use App\DTOs\Onboarding\AcceptOwnerInvitationData;
 use App\Enums\Auth\UserRole;
 use App\Enums\Billing\SubscriptionTier;
 use App\Enums\Onboarding\OwnerInvitationStatus;
@@ -302,17 +303,19 @@ it('produces a single result on competing acceptance attempts and leaves zero pa
     $issued = captureIssuedInvitationToken($superAdmin, 'single-use@example.com', 'Atomic Gym');
 
     $service = app(GymOnboardingService::class);
-    $payload = [
+    $payload = AcceptOwnerInvitationData::fromArray([
         'gym_name' => 'Atomic Gym',
         'owner_name' => 'Atomic Owner',
         'password' => 'StrongPass123!',
         'tier' => SubscriptionTier::GROWTH->value,
         'timezone' => 'UTC',
-    ];
+    ]);
+
+    expect($payload->__debugInfo()['password'])->toBe('[REDACTED]');
 
     $firstResult = $service->accept($issued['token'], $payload);
 
-    expect($firstResult['replayed'])->toBeFalse()
+    expect($firstResult->replayed)->toBeFalse()
         ->and(fn () => $service->accept($issued['token'], $payload))
         ->toThrow(BusinessException::class);
 
@@ -328,13 +331,16 @@ it('produces a single result on competing acceptance attempts and leaves zero pa
     });
 
     try {
-        expect(fn () => $service->accept($rollbackIssued['token'], [
-            'gym_name' => 'Rollback Gym',
-            'owner_name' => 'Rollback Owner',
-            'password' => 'StrongPass123!',
-            'tier' => SubscriptionTier::STARTER->value,
-            'timezone' => 'UTC',
-        ]))->toThrow(RuntimeException::class);
+        expect(fn () => $service->accept(
+            $rollbackIssued['token'],
+            new AcceptOwnerInvitationData(
+                gymName: 'Rollback Gym',
+                ownerName: 'Rollback Owner',
+                password: 'StrongPass123!',
+                tier: SubscriptionTier::STARTER,
+                timezone: 'UTC',
+            )
+        ))->toThrow(RuntimeException::class);
     } finally {
         Gym::flushEventListeners();
     }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web\Onboarding;
 
+use App\DTOs\Onboarding\AcceptOwnerInvitationData;
 use App\Enums\Billing\SubscriptionTier;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\Onboarding\AcceptOwnerInvitationRequest;
@@ -26,14 +27,14 @@ class OwnerInvitationAcceptanceController extends Controller
         $actingUser = $request->user('web');
         $inspection = $this->onboardingService->inspectForDisplay($token, $actingUser);
 
-        if ($inspection['outcome'] === 'replay') {
+        if ($inspection->replayed && $inspection->gym !== null) {
             return redirect()
-                ->route('owner.gyms.show', $inspection['gym'])
+                ->route('owner.gyms.show', $inspection->gym)
                 ->with('status', __('onboarding.invitation_already_completed'));
         }
 
         return response()->view('onboarding.accept', [
-            'invitation' => $inspection['invitation'],
+            'invitation' => $inspection->invitation,
             'token' => $token,
             'tiers' => SubscriptionTier::cases(),
             'timezones' => DateTimeZone::listIdentifiers(),
@@ -57,21 +58,21 @@ class OwnerInvitationAcceptanceController extends Controller
 
         /** @var AcceptOwnerInvitationRequest $validatedRequest */
         $validatedRequest = app(AcceptOwnerInvitationRequest::class);
-        $validated = $validatedRequest->validated();
+        $data = AcceptOwnerInvitationData::fromArray($validatedRequest->validated());
 
-        $result = $this->onboardingService->accept($token, $validated, $actingUser);
+        $result = $this->onboardingService->accept($token, $data, $actingUser);
 
-        if (! $result['replayed']) {
-            Auth::guard('web')->login($result['owner']);
+        if (! $result->replayed) {
+            Auth::guard('web')->login($result->owner);
             $request->session()->regenerate();
         }
 
-        $statusKey = $result['replayed']
+        $statusKey = $result->replayed
             ? 'onboarding.invitation_already_completed'
             : 'onboarding.onboarding_completed';
 
         return redirect()
-            ->route('owner.gyms.show', $result['gym'])
+            ->route('owner.gyms.show', $result->gym)
             ->with('status', __($statusKey));
     }
 }

@@ -2,8 +2,10 @@
 
 namespace App\Services\Onboarding;
 
+use App\DTOs\Onboarding\AcceptOwnerInvitationData;
+use App\DTOs\Onboarding\OwnerInvitationInspectionResult;
+use App\DTOs\Onboarding\OwnerOnboardingResult;
 use App\Enums\Auth\UserRole;
-use App\Enums\Billing\SubscriptionTier;
 use App\Enums\Http\HttpStatus;
 use App\Enums\Onboarding\OwnerInvitationStatus;
 use App\Exceptions\BusinessException;
@@ -26,15 +28,9 @@ class GymOnboardingService
     /**
      * Inspect an invitation token for display without disclosing accepted outcomes to unauthenticated or foreign visitors.
      *
-     * @return array{
-     *     outcome: 'pending'|'replay',
-     *     invitation: OwnerInvitation,
-     *     gym?: Gym
-     * }
-     *
      * @throws BusinessException
      */
-    public function inspectForDisplay(string $plainToken, ?User $actingUser): array
+    public function inspectForDisplay(string $plainToken, ?User $actingUser): OwnerInvitationInspectionResult
     {
         $invitation = $this->invitationService->findByPlainToken($plainToken);
 
@@ -46,11 +42,11 @@ class GymOnboardingService
             if ($this->isAcceptingOwnerReplay($invitation, $actingUser)) {
                 $gym = $invitation->gym()->with('billingAccount')->firstOrFail();
 
-                return [
-                    'outcome' => 'replay',
-                    'invitation' => $invitation,
-                    'gym' => $gym,
-                ];
+                return new OwnerInvitationInspectionResult(
+                    invitation: $invitation,
+                    replayed: true,
+                    gym: $gym,
+                );
             }
 
             throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::GONE);
@@ -68,26 +64,22 @@ class GymOnboardingService
             throw new BusinessException(__('onboarding.email_already_registered'), HttpStatus::CONFLICT);
         }
 
-        return [
-            'outcome' => 'pending',
-            'invitation' => $invitation,
-        ];
+        return new OwnerInvitationInspectionResult(
+            invitation: $invitation,
+        );
     }
 
     /**
      * Atomically accept a valid single-use owner invitation and provision the gym, owner, billing account, and 336-hour trial.
      *
-     * @param  array{gym_name: string, owner_name: string, password: string, tier: string, timezone: string}  $data
-     * @return array{gym: Gym, owner: User, invitation: OwnerInvitation, replayed: bool}
-     *
      * @throws BusinessException
      */
-    public function accept(string $plainToken, array $data, ?User $actingUser = null): array
+    public function accept(string $plainToken, AcceptOwnerInvitationData $data, ?User $actingUser = null): OwnerOnboardingResult
     {
         $tokenHash = hash('sha256', $plainToken);
 
         try {
-            return DB::transaction(function () use ($tokenHash, $data, $actingUser): array {
+            return DB::transaction(function () use ($tokenHash, $data, $actingUser): OwnerOnboardingResult {
                 /** @var OwnerInvitation|null $invitation */
                 $invitation = OwnerInvitation::query()
                     ->where('token_hash', $tokenHash)
@@ -149,11 +141,9 @@ class GymOnboardingService
     /**
      * Handle an invitation that has already been accepted.
      *
-     * @return array{gym: Gym, owner: User, invitation: OwnerInvitation, replayed: bool}
-     *
      * @throws BusinessException
      */
-    protected function handleAcceptedInvitation(OwnerInvitation $invitation, ?User $actingUser): array
+    protected function handleAcceptedInvitation(OwnerInvitation $invitation, ?User $actingUser): OwnerOnboardingResult
     {
         if (! $this->isAcceptingOwnerReplay($invitation, $actingUser)) {
             throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::GONE);
@@ -164,12 +154,12 @@ class GymOnboardingService
         /** @var User $owner */
         $owner = $invitation->acceptedBy()->firstOrFail();
 
-        return [
-            'gym' => $gym,
-            'owner' => $owner,
-            'invitation' => $invitation,
-            'replayed' => true,
-        ];
+        return new OwnerOnboardingResult(
+            gym: $gym,
+            owner: $owner,
+            invitation: $invitation,
+            replayed: true,
+        );
     }
 
     /**
@@ -213,24 +203,20 @@ class GymOnboardingService
 
     /**
      * Provision the billing account, gym tenant, owner user, and exact 336-hour trial.
-     *
-     * @param  array{gym_name: string, owner_name: string, password: string, tier: string, timezone: string}  $data
-     * @return array{gym: Gym, owner: User, invitation: OwnerInvitation, replayed: bool}
      */
     protected function provisionGymTenant(
         OwnerInvitation $invitation,
-        array $data,
+        AcceptOwnerInvitationData $data,
         Carbon $acceptedAt,
-    ): array {
+    ): OwnerOnboardingResult {
         $trialStartsAt = $acceptedAt->toImmutable()->utc();
         $trialEndsAt = $trialStartsAt->addHours(336);
-        $tier = SubscriptionTier::from($data['tier']);
-        $gymName = trim($data['gym_name']);
+        $gymName = trim($data->gymName);
 
         /** @var BillingAccount $billingAccount */
         $billingAccount = BillingAccount::query()->create([
             'name' => $gymName,
-            'subscription_tier' => $tier,
+            'subscription_tier' => $data->tier,
             'trial_starts_at' => $trialStartsAt,
             'trial_ends_at' => $trialEndsAt,
         ]);
@@ -240,14 +226,14 @@ class GymOnboardingService
             'billing_account_id' => $billingAccount->id,
             'name' => $gymName,
             'slug' => $this->generateUniqueSlug($gymName),
-            'timezone' => $data['timezone'],
+            'timezone' => $data->timezone,
         ]);
 
         /** @var User $owner */
         $owner = User::query()->create([
-            'name' => trim($data['owner_name']),
+            'name' => trim($data->ownerName),
             'email' => $this->normalizeEmail($invitation->email),
-            'password' => $data['password'],
+            'password' => $data->password,
             'role' => UserRole::OWNER,
             'gym_id' => $gym->id,
         ]);
@@ -261,12 +247,12 @@ class GymOnboardingService
 
         $gym->setRelation('billingAccount', $billingAccount);
 
-        return [
-            'gym' => $gym,
-            'owner' => $owner,
-            'invitation' => $invitation->refresh(),
-            'replayed' => false,
-        ];
+        return new OwnerOnboardingResult(
+            gym: $gym,
+            owner: $owner,
+            invitation: $invitation->refresh(),
+            replayed: false,
+        );
     }
 
     /**
