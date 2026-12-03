@@ -5,13 +5,17 @@ namespace App\Http\Controllers\Web\Owner;
 use App\Http\Controllers\Controller;
 use App\Models\Gym;
 use App\Services\Tenancy\TenantContext;
+use App\Settings\BusinessSettings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class GymDashboardController extends Controller
 {
-    public function __construct(protected TenantContext $tenantContext) {}
+    public function __construct(
+        protected TenantContext $tenantContext,
+        protected BusinessSettings $businessSettings,
+    ) {}
 
     /**
      * Redirect the authenticated gym owner to their assigned gym workspace.
@@ -34,7 +38,7 @@ class GymDashboardController extends Controller
             'gym' => $gym,
             'billingAccount' => $gym->billingAccount,
             'tier' => $gym->subscriptionTier(),
-            'entitlements' => $gym->entitlements(),
+            'entitlements' => $gym->entitlements($this->businessSettings),
         ]);
     }
 }

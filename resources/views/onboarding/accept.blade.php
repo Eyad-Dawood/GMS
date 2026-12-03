@@ -54,6 +54,7 @@
                 <span class="block text-sm font-medium text-slate-700">Subscription Tier (14-Day Trial)</span>
                 <div class="mt-2 grid gap-3 sm:grid-cols-3">
                     @foreach ($tiers as $tierOption)
+                        @php($limits = $tierEntitlements[$tierOption->value])
                         <label class="flex cursor-pointer flex-col gap-1 rounded-lg border border-slate-200 p-3.5 hover:border-indigo-400">
                             <div class="flex items-center gap-2">
                                 <input
@@ -66,13 +67,13 @@
                                 <span class="text-sm font-semibold text-slate-900">{{ $tierOption->label() }}</span>
                             </div>
                             <div class="text-xs text-slate-600">
-                                {{ $tierOption->maxActiveMembers() ?? __('billing.unlimited') }} active members
+                                {{ $limits['max_active_members'] ?? __('billing.unlimited') }} active members
                             </div>
                             <div class="text-xs text-slate-600">
-                                {{ $tierOption->maxTrainers() ?? __('billing.unlimited') }} trainers
+                                {{ $limits['max_trainers'] ?? __('billing.unlimited') }} trainers
                             </div>
                             <div class="text-xs text-slate-600">
-                                {{ $tierOption->maxLocations() !== null ? $tierOption->maxLocations() . ' location' : __('billing.multi_branch') }}
+                                {{ $limits['max_locations'] !== null ? $limits['max_locations'] . ' ' . \Illuminate\Support\Str::plural('location', $limits['max_locations']) : __('billing.multi_branch') }}
                             </div>
                         </label>
                     @endforeach

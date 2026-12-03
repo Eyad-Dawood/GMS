@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Auth\UserRole;
 use App\Enums\Billing\SubscriptionTier;
 use App\Models\Concerns\HasPagination;
+use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
 use Database\Factories\GymFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -95,13 +96,14 @@ class Gym extends Model
     }
 
     /**
-     * Get the PRD §4.5.1 entitlement limits for this gym's tier.
+     * Get the configured entitlement limits for this gym's tier.
      *
      * @return array{max_active_members: int|null, max_trainers: int|null, max_locations: int|null}
      */
-    public function entitlements(): array
+    public function entitlements(?BusinessSettings $businessSettings = null): array
     {
-        return $this->subscriptionTier()->entitlements();
+        return ($businessSettings ?? app(BusinessSettings::class))
+            ->entitlementsFor($this->subscriptionTier());
     }
 
     /**

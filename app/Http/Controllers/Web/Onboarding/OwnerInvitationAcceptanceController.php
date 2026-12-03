@@ -37,10 +37,17 @@ class OwnerInvitationAcceptanceController extends Controller
                 ->with('status', __('onboarding.invitation_already_completed'));
         }
 
+        $tierEntitlements = [];
+
+        foreach (SubscriptionTier::cases() as $tier) {
+            $tierEntitlements[$tier->value] = $this->businessSettings->entitlementsFor($tier);
+        }
+
         return response()->view('onboarding.accept', [
             'invitation' => $inspection->invitation,
             'token' => $token,
             'tiers' => SubscriptionTier::cases(),
+            'tierEntitlements' => $tierEntitlements,
             'timezones' => DateTimeZone::listIdentifiers(),
             'trialDurationHours' => $this->businessSettings->gym_trial_duration_hours,
         ]);

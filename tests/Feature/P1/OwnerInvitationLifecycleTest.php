@@ -521,6 +521,65 @@ it('uses the configured BusinessSettings gym trial duration hours during onboard
         ->assertSee('Trial Window (168 Hours)');
 });
 
+it('uses the configured BusinessSettings subscription tier entitlement limits across onboarding and the owner workspace', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+
+    $settings = app(BusinessSettings::class);
+    $settings->starter_max_active_members = 250;
+    $settings->starter_max_trainers = null;
+    $settings->starter_max_locations = 2;
+    $settings->growth_max_active_members = 750;
+    $settings->enterprise_max_locations = 4;
+    $settings->save();
+
+    expect($settings->entitlementsFor(SubscriptionTier::STARTER))->toBe([
+        'max_active_members' => 250,
+        'max_trainers' => null,
+        'max_locations' => 2,
+    ])
+        ->and($settings->entitlementsFor(SubscriptionTier::GROWTH))->toBe([
+            'max_active_members' => 750,
+            'max_trainers' => 10,
+            'max_locations' => 1,
+        ])
+        ->and($settings->entitlementsFor(SubscriptionTier::ENTERPRISE))->toBe([
+            'max_active_members' => null,
+            'max_trainers' => null,
+            'max_locations' => 4,
+        ]);
+
+    $issued = captureIssuedInvitationToken($superAdmin, 'custom-tier-limits@example.com', 'Custom Limits Gym');
+
+    get(route('onboarding.invitations.show', ['token' => $issued['token']]))
+        ->assertOk()
+        ->assertSee('250 active members')
+        ->assertSee('2 locations')
+        ->assertSee('750 active members');
+
+    post(route('onboarding.invitations.store', ['token' => $issued['token']]), [
+        'gym_name' => 'Custom Limits Gym',
+        'owner_name' => 'Custom Limits Owner',
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => SubscriptionTier::STARTER->value,
+        'timezone' => 'UTC',
+    ])->assertRedirect();
+
+    $gym = Gym::query()->with('billingAccount')->where('name', 'Custom Limits Gym')->firstOrFail();
+
+    expect($gym->entitlements())->toBe([
+        'max_active_members' => 250,
+        'max_trainers' => null,
+        'max_locations' => 2,
+    ]);
+
+    get(route('owner.gyms.show', $gym))
+        ->assertOk()
+        ->assertSee('250')
+        ->assertSee(__('billing.unlimited'))
+        ->assertSee('2');
+});
+
 it('recovers from real database gym slug collisions via savepoints and respects the 255-character slug bound', function (): void {
     Gym::factory()->create([
         'name' => 'PowerFit Gym',
