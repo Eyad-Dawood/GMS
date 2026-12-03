@@ -18,24 +18,6 @@ class AcceptOwnerInvitationRequest extends FormRequest
     }
 
     /**
-     * Prepare the data for validation.
-     */
-    protected function prepareForValidation(): void
-    {
-        if ($this->has('gym_name') && is_string($this->input('gym_name'))) {
-            $this->merge([
-                'gym_name' => trim($this->input('gym_name')),
-            ]);
-        }
-
-        if ($this->has('owner_name') && is_string($this->input('owner_name'))) {
-            $this->merge([
-                'owner_name' => trim($this->input('owner_name')),
-            ]);
-        }
-    }
-
-    /**
      * Get the validation rules that apply to the request.
      *
      * @return array<string, ValidationRule|array<mixed>|string>

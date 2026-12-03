@@ -14,7 +14,7 @@ class GymController extends Controller
      */
     public function index(ListGymsRequest $request): View
     {
-        $search = trim($request->validated('q') ?? '');
+        $search = $request->validated('q');
 
         $gyms = Gym::query()
             ->with(['billingAccount', 'owner'])

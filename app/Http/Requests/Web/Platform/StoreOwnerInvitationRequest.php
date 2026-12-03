@@ -30,12 +30,6 @@ class StoreOwnerInvitationRequest extends FormRequest
                 'email' => $this->normalizeEmail($this->input('email')),
             ]);
         }
-
-        if ($this->has('gym_name') && is_string($this->input('gym_name'))) {
-            $this->merge([
-                'gym_name' => trim($this->input('gym_name')),
-            ]);
-        }
     }
 
     /**
