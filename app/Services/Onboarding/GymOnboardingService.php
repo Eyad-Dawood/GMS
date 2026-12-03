@@ -76,7 +76,7 @@ class GymOnboardingService
      */
     public function accept(string $plainToken, AcceptOwnerInvitationData $data, ?User $actingUser = null): OwnerOnboardingResult
     {
-        $tokenHash = hash('sha256', $plainToken);
+        $tokenHash = $this->invitationService->hashPlainToken($plainToken);
 
         try {
             return DB::transaction(function () use ($tokenHash, $data, $actingUser): OwnerOnboardingResult {

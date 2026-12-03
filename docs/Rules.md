@@ -20,6 +20,11 @@ Read the closest implementation and its feature tests before changing a feature.
 - Split a function that performs distinct steps into well-named, single-purpose methods. Keep a high-level method that calls those steps in order and makes the workflow readable without opening each helper. Leave straightforward operations inline.
 - Name classes and methods for the feature or behavior they own. Use explicit parameter and return types, and use PHPDoc for array shapes or types PHP cannot express. Put backed enums under `app/Enums/<Domain>` and use uppercase snake-case case names.
 - **Trust Established Data Contracts:** Avoid redundant type checks, conditional conversions, and defensive handling once an established contract (such as Form Request validation, Eloquent attribute casts, or typed method signatures) already guarantees the expected type. Reserve defensive type checks for untrusted boundaries (such as `prepareForValidation()`, raw HTTP headers, or unvalidated external input).
+- **Avoid Magic Values:** Never leave magic numbers or unexplained literal values inline in application code. Always place each value in the storage layer that matches its nature:
+    - **Local variable, class constant, or static value:** internal invariants, mathematical/cryptographic constants, or fixed implementation details that should not change via deployment or business administration (e.g., `TOKEN_BYTES`).
+    - **Configuration (`config/`) backed by `.env`:** deployment, infrastructure, security-algorithm, or operational defaults (e.g., retry counts, rate limits, pagination defaults, token hashing algorithms).
+    - **Database-backed settings (`app/Settings/`):** runtime-editable business rules that administrators may adjust without redeploying or rebuilding (e.g., invitation expiry hours, business limits).
+    - **When uncertain:** ask the user where a value belongs before choosing a layer.
 
 ## Routes, validation, and access control
 

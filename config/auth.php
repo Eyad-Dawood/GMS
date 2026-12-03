@@ -134,4 +134,19 @@ return [
         'expires_in' => (int) env('AUTH_OTP_EXPIRES_IN', 10),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Token Hashing
+    |--------------------------------------------------------------------------
+    |
+    | Algorithm used to hash single-use onboarding tokens before storage.
+    | Note: owner_invitations.token_hash is VARCHAR(64), so algorithms with
+    | longer digests require a column migration and invalidate prior hashes.
+    |
+    */
+
+    'tokens' => [
+        'hash_algo' => (string) env('AUTH_TOKEN_HASH_ALGO', 'sha256'),
+    ],
+
 ];

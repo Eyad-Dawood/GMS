@@ -50,7 +50,7 @@ class OwnerInvitationService
             $invitation = OwnerInvitation::query()->create([
                 'email' => $normalizedEmail,
                 'gym_name' => $trimmedGymName,
-                'token_hash' => hash('sha256', $plainToken),
+                'token_hash' => $this->hashPlainToken($plainToken),
                 'status' => OwnerInvitationStatus::PENDING,
                 'invited_by_user_id' => $superAdmin->id,
                 'expires_at' => $expiresAt,
@@ -98,8 +98,16 @@ class OwnerInvitationService
         }
 
         return OwnerInvitation::query()
-            ->where('token_hash', hash('sha256', $plainToken))
+            ->where('token_hash', $this->hashPlainToken($plainToken))
             ->first();
+    }
+
+    /**
+     * Hash a plain secret token using the configured token hashing algorithm.
+     */
+    public function hashPlainToken(string $plainToken): string
+    {
+        return hash((string) config('auth.tokens.hash_algo', 'sha256'), $plainToken);
     }
 
     /**

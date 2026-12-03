@@ -464,3 +464,24 @@ it('resolves queued notification retry defaults and per-notification overrides f
         ->and($customDefaultOtp->tries)->toBe(4)
         ->and($customDefaultOtp->backoff)->toBe(2);
 });
+
+it('hashes onboarding tokens using the configured auth.tokens.hash_algo algorithm', function (): void {
+    config()->set('auth.tokens.hash_algo', 'sha3-256');
+
+    $superAdmin = User::factory()->superAdmin()->create();
+    $issued = captureIssuedInvitationToken($superAdmin, 'sha3-owner@example.com', 'Hash Algo Gym');
+
+    expect($issued['invitation']->token_hash)
+        ->toBe(hash('sha3-256', $issued['token']));
+
+    get(route('onboarding.invitations.show', ['token' => $issued['token']]))->assertOk();
+
+    post(route('onboarding.invitations.store', ['token' => $issued['token']]), [
+        'gym_name' => 'Hash Algo Gym',
+        'owner_name' => 'Hash Owner',
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => SubscriptionTier::STARTER->value,
+        'timezone' => 'UTC',
+    ])->assertRedirect();
+});
