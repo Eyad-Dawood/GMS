@@ -25,7 +25,7 @@ Route::prefix('auth')->group(function () {
         Route::get('me', [SessionController::class, 'me']);
         Route::post('logout', [SessionController::class, 'logout']);
 
-        Route::middleware(UserRole::middleware(UserRole::ADMIN))->group(function () {
+        Route::middleware(UserRole::middleware(UserRole::SUPER_ADMIN))->group(function () {
             Route::post('register-admin', [RegistrationController::class, 'registerAdmin'])->middleware('throttle:sensitive');
         });
     });
