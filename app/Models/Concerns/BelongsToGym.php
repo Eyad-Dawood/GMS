@@ -14,7 +14,14 @@ use Illuminate\Validation\Rules\Exists;
 /**
  * Enforces PRD §2.1 single-database multi-tenant isolation via gym_id.
  *
+ * @phpstan-require-extends Model
+ *
  * @mixin Model
+ *
+ * @method static mixed addGlobalScope(\Illuminate\Database\Eloquent\Scope|\Closure|string $scope, \Illuminate\Database\Eloquent\Scope|\Closure|null $implementation = null)
+ * @method static void creating(\Illuminate\Events\QueuedClosure|callable|array|string $callback)
+ * @method static void updating(\Illuminate\Events\QueuedClosure|callable|array|string $callback)
+ * @method static void deleting(\Illuminate\Events\QueuedClosure|callable|array|string $callback)
  */
 trait BelongsToGym
 {
