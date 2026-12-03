@@ -109,7 +109,7 @@ First facility, owner link, trial dates, platform and owner Blade landing pages,
 
 **Business Rules and Edge Cases**
 
-Unaccepted, expired or superseded links start no trial. Concurrent acceptance yields one result. Distinguish a replay of the accepted invitation from an unrelated onboarding attempt for the same email. The demo seeder and starter admin-registration endpoint confer no SuperAdmin privilege.
+Unaccepted, expired or superseded links start no trial. Concurrent acceptance yields one result. Distinguish a replay of the accepted invitation from an unrelated onboarding attempt for the same email. `DatabaseSeeder` creates no accounts and the legacy starter `register-admin` endpoint has been removed; initial SuperAdmin authority comes solely from private CLI bootstrap.
 
 **Expected Deliverables**
 
@@ -118,7 +118,7 @@ An owner can return to their own gym after sign-in. A SuperAdmin can locate it t
 **Agent Verification Checklist**
 
 - [x] <a id="p1-a1"></a>**P1-A1** Test all tiers, the 48-hour expiry boundary, reissue, address conflicts at issue and acceptance, refusal to disclose an existing outcome on unauthenticated replay, authenticated owner replay, simultaneous acceptance and partial failure. Assert exactly one gym/owner/trial, a 336-hour interval and correct local display across a UTC-offset change. Verify only SuperAdmin can invite, issue starts no trial and successful acceptance links one billing association. Failed acceptance creates no partial records.
-- [x] <a id="p1-a2"></a>**P1-A2** On a fresh database prove private bootstrap, no automatic elevation of a seeded/admin-registration account, and denial of guest, foreign-gym or missing-context reads and writes. Verify tenant ownership on create/update, including missing context and scoped related IDs, disposable migration rollback, web session/Pulse controls, existing JWT behavior and both legacy admin-registration response shapes.
+- [x] <a id="p1-a2"></a>**P1-A2** On a fresh database prove private bootstrap, zero accounts seeded by `DatabaseSeeder`, removal of the legacy `register-admin` endpoint, and denial of guest, foreign-gym or missing-context reads and writes. Verify tenant ownership on create/update, including missing context and scoped related IDs, disposable migration rollback, web session and `SUPER_ADMIN`-only `viewPulse` controls, and existing JWT behavior.
 - [x] <a id="p1-a3"></a>**P1-A3** Complete G1–G5 for this slice. Record actual tests, applicable migrations, regressions, Rules.md review and acceptance handoff in [shared memory](Implementation-Memory.md).
 - [ ] <a id="p1-a4"></a>**P1-A4** Using a disposable mailbox and Redis worker, verify the issued invitation belongs to the intended recipient and gym onboarding attempt. Capture a committed send, retry outcome and rolled-back issuance without delivery. Keep credentials and invitation secrets out of evidence. _(Partial: Mailpit SMTP + `queue:work database` verified committed send, retry recovery, and rolled-back suppression; Redis worker run pending Docker Compose / `phpredis` availability.)_
 
@@ -455,7 +455,7 @@ A mobile developer can register, authenticate and read a scoped profile using th
 **Agent Verification Checklist**
 
 - [ ] <a id="p6-a1"></a>**P6-A1** Exercise real issuance and redemption for each approved identifier/channel, including six-digit strings, resend, expiry, purpose isolation and throttling. Race redemption of one login code on the target database and assert exactly one successful credential issuance. Test legitimate and invalid gym codes, forged roles and walk-in linking.
-- [ ] <a id="p6-a2"></a>**P6-A2** Verify old and new token contracts, claims, revocation and empty/assigned me fields with two gyms and both locales. Trace one person's approved identities across two gyms through login, recovery, refresh, logout and revoked access. Preserve both starter admin-registration response shapes and verification settings.
+- [ ] <a id="p6-a2"></a>**P6-A2** Verify old and new token contracts, claims, revocation and empty/assigned me fields with two gyms and both locales. Trace one person's approved identities across two gyms through login, recovery, refresh, logout and revoked access. Preserve existing JWT auth contracts and verification settings (legacy `register-admin` was removed by user decision on 2026-12-03).
 - [ ] <a id="p6-a3"></a>**P6-A3** Complete G1–G5 for this slice. Record actual tests, applicable migrations, regressions, Rules.md review and acceptance handoff in [shared memory](Implementation-Memory.md).
 
 **User Acceptance Testing Checklist**

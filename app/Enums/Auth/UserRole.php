@@ -8,9 +8,8 @@ enum UserRole: string
 {
     case SUPER_ADMIN = 'super_admin';
     case OWNER = 'owner';
-    case ADMIN = 'admin';
 
-    // Default non-admin role used by UserFactory and tests.
+    // Default non-privileged role used by UserFactory and tests.
     // Application code should not hardcode this case directly so it can be renamed or replaced freely.
     case USER = 'user';
 
@@ -30,7 +29,7 @@ enum UserRole: string
     }
 
     /**
-     * Build the route middleware string for the given roles (e.g. "role:admin|customer").
+     * Build the route middleware string for the given roles (e.g. "role:super_admin|owner").
      */
     public static function middleware(self ...$roles): string
     {

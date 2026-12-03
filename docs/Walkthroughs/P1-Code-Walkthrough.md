@@ -6,14 +6,14 @@ Concise developer navigation guide for reviewing Phase 1 (**P1**) by implemented
 
 ## 1. Private `SUPER_ADMIN` Bootstrap & Privilege Boundaries
 
-Provisions the initial `SUPER_ADMIN` strictly via Artisan CLI without granting platform privileges to `DatabaseSeeder` or `POST /api/auth/register-admin`.
+Provisions the initial `SUPER_ADMIN` strictly via Artisan CLI; `DatabaseSeeder` creates zero accounts and legacy `UserRole::ADMIN` / `POST /api/auth/register-admin` have been removed.
 
 **Reading path (in execution order):**
 
-4. [ProvisionSuperAdmin.php](../../app/Console/Commands/ProvisionSuperAdmin.php) — `ProvisionSuperAdmin::handle()`: uses `NormalizesEmail::normalizeEmail()` before validating with `UserRules`, refuses existing emails via indexed `where('email', ...)` without elevating or overwriting them, and creates a verified `SUPER_ADMIN` (`gym_id = null`) without printing the password.
-5. [UserRules.php](../../app/Validation/UserRules.php) & [GeneralRules.php](../../app/Validation/GeneralRules.php) — shared validation primitives (`NAME`, `EMAIL`, `newPassword()`) reused across CLI and FormRequests without duplicating rules.
-6. [UserRole.php](../../app/Enums/Auth/UserRole.php) — adds `SUPER_ADMIN` and `OWNER` cases while preserving starter `ADMIN` and `USER`.
-7. [MonitoringServiceProvider.php](../../app/Providers/MonitoringServiceProvider.php) — `configurePulseAuthorization()`: allows `ADMIN` and `SUPER_ADMIN` on the `viewPulse` gate while denying `OWNER`, `USER`, and guests.
+8. [ProvisionSuperAdmin.php](../../app/Console/Commands/ProvisionSuperAdmin.php) — `ProvisionSuperAdmin::handle()`: uses `NormalizesEmail::normalizeEmail()` before validating with `UserRules`, refuses existing emails via indexed `where('email', ...)` without elevating or overwriting them, and creates a verified `SUPER_ADMIN` (`gym_id = null`) without printing the password.
+9. [UserRules.php](../../app/Validation/UserRules.php) & [GeneralRules.php](../../app/Validation/GeneralRules.php) — shared validation primitives (`NAME`, `EMAIL`, `newPassword()`) reused across CLI and FormRequests without duplicating rules.
+10. [UserRole.php](../../app/Enums/Auth/UserRole.php) — defines `SUPER_ADMIN`, `OWNER`, and placeholder `USER` (legacy `ADMIN` removed).
+11. [MonitoringServiceProvider.php](../../app/Providers/MonitoringServiceProvider.php) — `configurePulseAuthorization()`: allows `SUPER_ADMIN` only on the `viewPulse` gate while denying `OWNER`, `USER`, and guests.
 
     **Tests:** [SuperAdminBootstrapTest.php](../../tests/Feature/P1/SuperAdminBootstrapTest.php)
 
@@ -26,7 +26,7 @@ Keeps `/login` as a single web entry point and routes each role to its portal af
 **Reading path (in execution order):**
 
 1. [auth.php](../../routes/web/auth.php) (loaded from [web.php](../../routes/web.php)) — `login` / `login.attempt` (`guest:web` + `throttle:sensitive`) and `logout` (`auth:web`).
-1. [AuthController.php](../../app/Http/Controllers/Web/AuthController.php) — `login()` and `defaultRedirectFor()`: redirects `SUPER_ADMIN` to `platform.gyms.index`, `OWNER` to `owner.dashboard`, and starter `ADMIN`/`USER` to `/pulse`.
+1. [AuthController.php](../../app/Http/Controllers/Web/AuthController.php) — `login()` and `defaultRedirectFor()`: redirects `SUPER_ADMIN` to `platform.gyms.index`, `OWNER` to `owner.dashboard`, and fallback roles to `/pulse`.
 
     **Tests:** [SuperAdminBootstrapTest.php](../../tests/Feature/P1/SuperAdminBootstrapTest.php), [WebAuthTest.php](../../tests/Feature/WebAuthTest.php)
 
@@ -120,4 +120,4 @@ Lists provisioned gyms and supports searching by gym or owner metadata without e
 - **Concurrent `OwnerInvitationService::issue()` calls:** no row lock exists on the email address when two SuperAdmins issue invitations for the same email at the exact same instant.
 - **Consistent email normalization:** [NormalizesEmail.php](../../app/Traits/Normalizations/NormalizesEmail.php) is enforced at FormRequest, CLI, service, and Eloquent mutator (`User`, `OwnerInvitation`) boundaries so queries use indexed `where('email', ...)` instead of `whereRaw('LOWER(email) = ?')`.
 - **`BelongsToGym` mass-query caveat:** write guards rely on Eloquent model events (`creating`/`updating`/`deleting`); mass `Model::query()->update(...)` bypasses model events (though the global `gym` scope still applies), and `DB::table(...)` bypasses both.
-- **Environment gap (`P1-A4`):** all **66** Pest tests pass and Mailpit + `queue:work database` verified delivery, rollback suppression, and retry recovery; executing `queue:work redis` remains pending until Docker Desktop or local `phpredis` is available.
+- **Environment gap (`P1-A4`):** all **73** Pest tests pass and Mailpit + `queue:work database` verified delivery, rollback suppression, and retry recovery; executing `queue:work redis` remains pending until Docker Desktop or local `phpredis` is available.

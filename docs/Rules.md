@@ -70,12 +70,12 @@ Read the closest implementation and its feature tests before changing a feature.
 - Define deployment controls in `config/`, document their environment variables in `.env.example`, and read them through `config()` in application code. Use typed Spatie settings under `app/Settings` and a companion migration under `database/settings` for business values that must be editable at runtime.
 - Use Blade for server-rendered screens and the existing Vite and Tailwind entry points for shared assets. Use CSRF-protected forms for session actions. Regenerate the session on login, then invalidate it and regenerate the CSRF token on logout. Keep the starter login view self-contained so it can render without a Vite build.
 - Keep API request correlation in `RequestTracingMiddleware` and app-wide monitoring in `MonitoringServiceProvider`. Preserve the configurable `X-Request-Id` response header and shared log context. Use the existing monitoring flags, thresholds, and log channel for new monitoring behavior.
-- Keep Pulse authorization in the `viewPulse` gate and require an admin browser session except for the explicit local opt-in. Use `/up` for framework liveness and `/api/health` for dependency status.
+- Keep Pulse authorization in the `viewPulse` gate and require a `SUPER_ADMIN` browser session except for the explicit local opt-in. Use `/up` for framework liveness and `/api/health` for dependency status.
 - When extending Docker, keep PHP-FPM, the queue worker, and the scheduler on the same application build. Run startup migrations only on the app service and serve the `public/` directory and built assets through Nginx.
 
 ## Tests
 
-- Write Pest feature tests for changed behavior and its important failure cases. Exercise the real HTTP entry point and the guard used by that route. Use `RefreshDatabase` in database-backed feature files and build fixtures with factory states such as `admin()` and `unverified()`.
+- Write Pest feature tests for changed behavior and its important failure cases. Exercise the real HTTP entry point and the guard used by that route. Use `RefreshDatabase` in database-backed feature files and build fixtures with factory states such as `superAdmin()`, `owner()`, and `unverified()`.
 - Assert the contract that matters to the caller, including status, envelope, field values or omissions, and validation errors. Verify persisted state or session and token effects when relevant. For localized behavior, send `Accept-Language` and assert the translated response.
 - Fake notification delivery when testing sends and assert the recipient and relevant payload. Use the real OTP service to arrange verification tests and Pest's time travel to exercise expiry.
 - Run the affected tests with `php artisan test --compact` and format changed PHP with `vendor/bin/pint --dirty --format agent`.

@@ -24,14 +24,6 @@ class RegistrationController extends Controller
     public function __construct(protected OtpService $otpService) {}
 
     /**
-     * Register a new admin user.
-     */
-    public function registerAdmin(RegisterRequest $request): JsonResponse
-    {
-        return $this->register($request, UserRole::ADMIN);
-    }
-
-    /**
      * Create a new user with the specified role, dispatch email verification OTP, and optionally issue a JWT.
      */
     protected function register(RegisterRequest $request, UserRole $role): JsonResponse

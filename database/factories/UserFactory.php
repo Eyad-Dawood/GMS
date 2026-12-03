@@ -60,16 +60,6 @@ class UserFactory extends Factory
     }
 
     /**
-     * Indicate that the user should have the admin role.
-     */
-    public function admin(): static
-    {
-        return $this->state(fn (array $attributes) => [
-            'role' => UserRole::ADMIN->value,
-        ]);
-    }
-
-    /**
      * Indicate that the model's email address should be unverified.
      */
     public function unverified(): static

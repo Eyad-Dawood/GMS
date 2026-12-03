@@ -2,8 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Enums\Auth\UserRole;
-use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -13,14 +11,9 @@ class DatabaseSeeder extends Seeder
 
     /**
      * Seed the application's database.
+     *
+     * Initial platform authority is provisioned privately via `php artisan gms:provision-super-admin` (U06),
+     * so no default accounts are seeded.
      */
-    public function run(): void
-    {
-        User::factory()->create([
-            'name' => 'Admin User',
-            'email' => 'admin@example.com',
-            'password' => 'password',
-            'role' => UserRole::ADMIN->value,
-        ]);
-    }
+    public function run(): void {}
 }

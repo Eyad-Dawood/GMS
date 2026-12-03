@@ -108,11 +108,13 @@ test('slow requests log a warning when exceeding threshold', function () {
     getJson('/api/health')->assertOk();
 });
 
-test('viewPulse gate allows admin users and denies non-admin users and guests', function () {
-    $admin = User::factory()->admin()->create();
+test('viewPulse gate allows super admin users and denies non-super-admin users and guests', function () {
+    $superAdmin = User::factory()->superAdmin()->create();
+    $owner = User::factory()->owner()->create();
     $nonAdmin = User::factory()->create(['role' => UserRole::USER->value]);
 
-    expect(Gate::forUser($admin)->allows('viewPulse'))->toBeTrue();
+    expect(Gate::forUser($superAdmin)->allows('viewPulse'))->toBeTrue();
+    expect(Gate::forUser($owner)->allows('viewPulse'))->toBeFalse();
     expect(Gate::forUser($nonAdmin)->allows('viewPulse'))->toBeFalse();
     expect(Gate::allows('viewPulse'))->toBeFalse();
 });

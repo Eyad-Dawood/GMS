@@ -221,7 +221,7 @@ unless explicitly requested or genuinely necessary.
 ## Authentication, Roles & Ownership
 
 - API routes use the `api` JWT guard (`auth:api`); Blade/admin/Pulse routes use the `web` session guard (`auth:web`).
-- Keep all role strings in `App\Enums\Auth\UserRole` and protect routes with `UserRole::middleware(UserRole::ADMIN)` rather than raw string literals.
+- Keep all role strings in `App\Enums\Auth\UserRole` and protect routes with `UserRole::middleware(UserRole::SUPER_ADMIN)` rather than raw string literals.
 - `users.role` has no database default. Every user creation path (controllers, factories, seeders) must set `role` explicitly.
 - Enforce record ownership through Eloquent relationships (`$user->items()->findOrFail($id)`) rather than manual ID checks.
 

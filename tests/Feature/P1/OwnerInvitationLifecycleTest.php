@@ -71,12 +71,11 @@ function captureIssuedInvitationToken(User $superAdmin, string $email, string $g
 it('forbids non-super-admin actors from viewing issuing or reissuing invitations', function (): void {
     Notification::fake();
 
-    $admin = User::factory()->admin()->create();
     $owner = User::factory()->owner()->create();
     $user = User::factory()->create(['role' => UserRole::USER->value]);
     $invitation = OwnerInvitation::factory()->create();
 
-    foreach ([$admin, $owner, $user] as $actor) {
+    foreach ([$owner, $user] as $actor) {
         actingAs($actor, 'web')->get(route('platform.invitations.index'))->assertForbidden();
         actingAs($actor, 'web')->post(route('platform.invitations.store'), [
             'email' => 'new@example.com',
@@ -350,7 +349,7 @@ it('propagates ValidationException for registered email conflicts and BusinessEx
     Notification::fake();
 
     $superAdmin = User::factory()->superAdmin()->create();
-    $nonSuperAdmin = User::factory()->admin()->create();
+    $nonSuperAdmin = User::factory()->owner()->create();
     User::factory()->create(['email' => 'taken-service@example.com']);
 
     $service = app(OwnerInvitationService::class);

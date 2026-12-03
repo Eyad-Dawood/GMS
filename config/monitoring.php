@@ -20,8 +20,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | When true in the "local" environment, the Pulse dashboard may be viewed
-    | without an authenticated admin user. In all other environments, only
-    | users with the admin role may access Pulse.
+    | without an authenticated super admin user. In all other environments, only
+    | users with the super_admin role may access Pulse.
     |
     */
 

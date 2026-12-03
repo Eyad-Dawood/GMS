@@ -23,9 +23,8 @@ test('guest can view the web login page', function () {
         ->assertSee('Sign in');
 });
 
-test('user can log in via web session and is redirected to pulse by default', function () {
-    $user = User::factory()->create([
-        'role' => UserRole::ADMIN->value,
+test('super admin can log in via web session and is redirected to platform gyms', function () {
+    $user = User::factory()->superAdmin()->create([
         'password' => 'password123',
     ]);
 
@@ -34,7 +33,7 @@ test('user can log in via web session and is redirected to pulse by default', fu
         'password' => 'password123',
     ]);
 
-    $response->assertRedirect('/'.ltrim((string) config('pulse.path', 'pulse'), '/'));
+    $response->assertRedirect(route('platform.gyms.index'));
     assertAuthenticatedAs($user, 'web');
 });
 
@@ -63,30 +62,30 @@ test('authenticated web user can log out', function () {
 });
 
 test('role middleware works for web session users and returns 403 html on forbidden', function () {
-    Route::middleware(['web', 'auth:web', 'role:'.UserRole::ADMIN->value])
-        ->get('/_test-web-admin', fn () => 'admin-ok');
+    Route::middleware(['web', 'auth:web', 'role:'.UserRole::SUPER_ADMIN->value])
+        ->get('/_test-web-super-admin', fn () => 'super-admin-ok');
 
-    $admin = User::factory()->admin()->create();
+    $superAdmin = User::factory()->superAdmin()->create();
     $nonAdmin = User::factory()->create(['role' => UserRole::USER->value]);
 
-    actingAs($admin, 'web')
-        ->get('/_test-web-admin')
+    actingAs($superAdmin, 'web')
+        ->get('/_test-web-super-admin')
         ->assertOk()
-        ->assertSee('admin-ok');
+        ->assertSee('super-admin-ok');
 
-    $forbidden = actingAs($nonAdmin, 'web')->get('/_test-web-admin');
+    $forbidden = actingAs($nonAdmin, 'web')->get('/_test-web-super-admin');
     $forbidden->assertForbidden();
     expect($forbidden->headers->get('Content-Type'))->not->toContain('application/json');
 });
 
 test('role middleware still returns json 403 for api requests', function () {
-    Route::middleware(['api', 'auth:api', 'role:'.UserRole::ADMIN->value])
-        ->get('/api/_test-api-admin', fn () => response()->json(['ok' => true]));
+    Route::middleware(['api', 'auth:api', 'role:'.UserRole::SUPER_ADMIN->value])
+        ->get('/api/_test-api-super-admin', fn () => response()->json(['ok' => true]));
 
     $nonAdmin = User::factory()->create(['role' => UserRole::USER->value]);
 
     actingAs($nonAdmin, 'api')
-        ->getJson('/api/_test-api-admin')
+        ->getJson('/api/_test-api-super-admin')
         ->assertForbidden()
         ->assertJson([
             'message' => __('auth.unauthorized_access'),
