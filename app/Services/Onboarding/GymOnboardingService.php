@@ -52,17 +52,7 @@ class GymOnboardingService
             throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::GONE);
         }
 
-        if ($invitation->status === OwnerInvitationStatus::SUPERSEDED) {
-            throw new BusinessException(__('onboarding.invitation_superseded'), HttpStatus::GONE);
-        }
-
-        if ($invitation->isExpired()) {
-            throw new BusinessException(__('onboarding.invitation_expired'), HttpStatus::GONE);
-        }
-
-        if ($this->emailAlreadyRegistered($invitation->email)) {
-            throw new BusinessException(__('onboarding.email_already_registered'), HttpStatus::CONFLICT);
-        }
+        $this->guardInvitationAcceptability($invitation);
 
         return new OwnerInvitationInspectionResult(
             invitation: $invitation,
@@ -94,7 +84,7 @@ class GymOnboardingService
                     return $this->handleAcceptedInvitation($invitation, $actingUser);
                 }
 
-                $this->guardInvitationAcceptability($invitation);
+                $this->guardInvitationAcceptability($invitation, lockEmailForUpdate: true);
 
                 $acceptedAt = now()->utc();
                 $claimed = $this->claimPendingInvitation($invitation, $acceptedAt);
@@ -163,11 +153,11 @@ class GymOnboardingService
     }
 
     /**
-     * Ensure a locked non-accepted invitation is still valid and its email is unallocated.
+     * Ensure a non-accepted invitation is still valid and its email is unallocated.
      *
      * @throws BusinessException
      */
-    protected function guardInvitationAcceptability(OwnerInvitation $invitation): void
+    protected function guardInvitationAcceptability(OwnerInvitation $invitation, bool $lockEmailForUpdate = false): void
     {
         if ($invitation->status === OwnerInvitationStatus::SUPERSEDED) {
             throw new BusinessException(__('onboarding.invitation_superseded'), HttpStatus::GONE);
@@ -177,9 +167,7 @@ class GymOnboardingService
             throw new BusinessException(__('onboarding.invitation_expired'), HttpStatus::GONE);
         }
 
-        $normalizedEmail = $this->normalizeEmail($invitation->email);
-
-        if (User::query()->where('email', $normalizedEmail)->lockForUpdate()->exists()) {
+        if ($this->emailAlreadyRegistered($invitation->email, $lockEmailForUpdate)) {
             throw new BusinessException(__('onboarding.email_already_registered'), HttpStatus::CONFLICT);
         }
     }
@@ -258,10 +246,11 @@ class GymOnboardingService
     /**
      * Determine whether an account already owns this email address.
      */
-    protected function emailAlreadyRegistered(string $email): bool
+    protected function emailAlreadyRegistered(string $email, bool $lockForUpdate = false): bool
     {
         return User::query()
             ->where('email', $this->normalizeEmail($email))
+            ->when($lockForUpdate, fn ($query) => $query->lockForUpdate())
             ->exists();
     }
 

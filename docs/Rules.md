@@ -25,6 +25,7 @@ Read the closest implementation and its feature tests before changing a feature.
     - **Configuration (`config/`) backed by `.env`:** deployment, infrastructure, security-algorithm, or operational defaults (e.g., retry counts, rate limits, pagination defaults, token hashing algorithms).
     - **Database-backed settings (`app/Settings/`):** runtime-editable business rules that administrators may adjust without redeploying or rebuilding (e.g., invitation expiry hours, business limits).
     - **When uncertain:** ask the user where a value belongs before choosing a layer.
+- **Reuse & DRY:** Whenever the same condition, guard, or block of logic appears in multiple places without an explicit business requirement to keep independent business decisions decoupled, extract it into a cohesive reusable method (parameterizing minor execution differences such as locking) instead of duplicating it. Keep logic separate only when it enforces genuinely distinct business policies that may evolve independently.
 
 ## Routes, validation, and access control
 
