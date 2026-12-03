@@ -2,6 +2,7 @@
 
 namespace App\Notifications\Onboarding;
 
+use App\Notifications\Concerns\ConfiguresQueuedRetry;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -10,11 +11,7 @@ use Illuminate\Notifications\Notification;
 
 class OwnerInvitationNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
-
-    public int $tries = 3;
-
-    public int $backoff = 1;
+    use ConfiguresQueuedRetry, Queueable;
 
     public function __construct(
         public int $invitationId,
@@ -22,6 +19,7 @@ class OwnerInvitationNotification extends Notification implements ShouldQueue
         public string $acceptUrl,
         public CarbonImmutable $expiresAtUtc,
     ) {
+        $this->configureQueuedRetry();
         $this->afterCommit();
     }
 

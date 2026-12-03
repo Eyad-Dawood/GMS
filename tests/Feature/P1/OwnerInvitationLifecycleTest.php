@@ -1,6 +1,7 @@
 <?php
 
 use App\DTOs\Onboarding\AcceptOwnerInvitationData;
+use App\Enums\Auth\OtpPurpose;
 use App\Enums\Auth\UserRole;
 use App\Enums\Billing\SubscriptionTier;
 use App\Enums\Onboarding\OwnerInvitationStatus;
@@ -9,6 +10,7 @@ use App\Models\BillingAccount;
 use App\Models\Gym;
 use App\Models\OwnerInvitation;
 use App\Models\User;
+use App\Notifications\Auth\SendOtpNotification;
 use App\Notifications\Onboarding\OwnerInvitationNotification;
 use App\Services\Onboarding\GymOnboardingService;
 use App\Services\Onboarding\OwnerInvitationService;
@@ -16,6 +18,7 @@ use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
@@ -420,4 +423,44 @@ it('uses the configured BusinessSettings owner invitation expiry hours without r
 
     $this->travelTo(CarbonImmutable::parse('2026-06-01 22:00:00', 'UTC'));
     get(route('onboarding.invitations.show', ['token' => $issued['token']]))->assertStatus(410);
+});
+
+it('resolves queued notification retry defaults and per-notification overrides from config', function (): void {
+    $defaultInvite = new OwnerInvitationNotification(
+        invitationId: 1,
+        gymName: 'Default Gym',
+        acceptUrl: 'https://example.test/invitations/token',
+        expiresAtUtc: CarbonImmutable::parse('2026-06-03 10:00:00', 'UTC'),
+    );
+    $defaultOtp = new SendOtpNotification('123456', OtpPurpose::EMAIL_VERIFICATION);
+
+    expect($defaultInvite->tries)->toBe(3)
+        ->and($defaultInvite->backoff)->toBe(1)
+        ->and($defaultOtp->tries)->toBe(3)
+        ->and($defaultOtp->backoff)->toBe(1);
+
+    config()->set('notifications.tries', 4);
+    config()->set('notifications.backoff', 2);
+    config()->set('notifications.notifications', [
+        OwnerInvitationNotification::class => [
+            'tries' => 6,
+            'backoff' => [5, 15],
+        ],
+    ]);
+
+    $overriddenInvite = new OwnerInvitationNotification(
+        invitationId: 2,
+        gymName: 'Override Gym',
+        acceptUrl: 'https://example.test/invitations/token-2',
+        expiresAtUtc: CarbonImmutable::parse('2026-06-03 10:00:00', 'UTC'),
+    );
+    $customDefaultOtp = new SendOtpNotification('654321', OtpPurpose::PASSWORD_RESET);
+    $queuedInvite = new SendQueuedNotifications(new AnonymousNotifiable, $overriddenInvite);
+
+    expect($overriddenInvite->tries)->toBe(6)
+        ->and($overriddenInvite->backoff)->toBe([5, 15])
+        ->and($queuedInvite->tries)->toBe(6)
+        ->and($queuedInvite->backoff())->toBe([5, 15])
+        ->and($customDefaultOtp->tries)->toBe(4)
+        ->and($customDefaultOtp->backoff)->toBe(2);
 });

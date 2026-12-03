@@ -19,6 +19,8 @@ class OwnerInvitationService
 {
     use NormalizesEmail;
 
+    private const TOKEN_BYTES = 32;
+
     public function __construct(protected BusinessSettings $businessSettings) {}
 
     /**
@@ -40,7 +42,7 @@ class OwnerInvitationService
             $this->ensureEmailNotRegistered($normalizedEmail);
             $this->supersedePendingInvitations($normalizedEmail);
 
-            $plainToken = bin2hex(random_bytes(32));
+            $plainToken = bin2hex(random_bytes(self::TOKEN_BYTES));
             $issuedAt = now()->utc();
             $expiresAt = $issuedAt->toImmutable()->addHours($this->businessSettings->owner_invitation_expiry_hours);
 

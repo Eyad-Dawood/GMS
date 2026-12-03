@@ -3,6 +3,7 @@
 namespace App\Notifications\Auth;
 
 use App\Enums\Auth\OtpPurpose;
+use App\Notifications\Concerns\ConfiguresQueuedRetry;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -10,14 +11,13 @@ use Illuminate\Notifications\Notification;
 
 class SendOtpNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
-
-    public int $tries = 3;
+    use ConfiguresQueuedRetry, Queueable;
 
     public function __construct(
         public string $code,
         public OtpPurpose $purpose,
     ) {
+        $this->configureQueuedRetry();
         $this->afterCommit();
     }
 
