@@ -2,7 +2,8 @@
 
 namespace App\Http\Controllers\Web;
 
-use App\Enums\Auth\UserRole;
+use App\Enums\Http\HttpStatus;
+use App\Exceptions\BusinessException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\Auth\LoginRequest;
 use App\Models\User;
@@ -28,10 +29,29 @@ class AuthController extends Controller
     {
         $credentials = $request->safe()->only(['email', 'password']);
         $remember = $request->boolean('remember');
+        $rejectedForUnsupportedRole = false;
 
-        if (! Auth::guard('web')->attempt($credentials, $remember)) {
+        $authenticated = Auth::guard('web')->attemptWhen(
+            $credentials,
+            function (User $user) use (&$rejectedForUnsupportedRole): bool {
+                if (! $user->role->canAccessWebPortal()) {
+                    $rejectedForUnsupportedRole = true;
+
+                    return false;
+                }
+
+                return true;
+            },
+            $remember
+        );
+
+        if (! $authenticated) {
             return back()
-                ->withErrors(['email' => __('auth.failed')])
+                ->withErrors([
+                    'email' => $rejectedForUnsupportedRole
+                        ? __('auth.unauthorized_access')
+                        : __('auth.failed'),
+                ])
                 ->onlyInput('email');
         }
 
@@ -48,11 +68,13 @@ class AuthController extends Controller
      */
     protected function defaultRedirectFor(User $user): string
     {
-        return match ($user->role) {
-            UserRole::SUPER_ADMIN => route('platform.gyms.index'),
-            UserRole::OWNER => route('owner.dashboard'),
-            default => '/'.ltrim((string) config('pulse.path', 'pulse'), '/'),
-        };
+        $routeName = $user->role->defaultWebRouteName();
+
+        if ($routeName === null) {
+            throw new BusinessException(__('auth.unauthorized_access'), HttpStatus::FORBIDDEN);
+        }
+
+        return route($routeName);
     }
 
     /**

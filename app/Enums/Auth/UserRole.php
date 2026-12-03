@@ -14,6 +14,26 @@ enum UserRole: string
     case USER = 'user';
 
     /**
+     * Determine whether the role is permitted to establish a web portal session.
+     */
+    public function canAccessWebPortal(): bool
+    {
+        return $this->defaultWebRouteName() !== null;
+    }
+
+    /**
+     * Resolve the default named route for supported web portal roles.
+     */
+    public function defaultWebRouteName(): ?string
+    {
+        return match ($this) {
+            self::SUPER_ADMIN => 'platform.gyms.index',
+            self::OWNER => 'owner.dashboard',
+            default => null,
+        };
+    }
+
+    /**
      * Build a pipe-separated role string from the given roles.
      */
     public static function join(self ...$roles): string

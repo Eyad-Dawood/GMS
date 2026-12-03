@@ -3,15 +3,18 @@
 use App\Enums\Auth\UserRole;
 use App\Enums\Http\HttpStatus;
 use App\Exceptions\BusinessException;
+use App\Models\Gym;
 use App\Models\User;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\assertAuthenticatedAs;
 use function Pest\Laravel\assertGuest;
+use function Pest\Laravel\from;
 use function Pest\Laravel\get;
 use function Pest\Laravel\post;
 
@@ -37,22 +40,107 @@ test('super admin can log in via web session and is redirected to platform gyms'
     assertAuthenticatedAs($user, 'web');
 });
 
-test('web login fails with invalid credentials', function () {
-    $user = User::factory()->create([
+test('owner can log in via web session and is redirected to owner dashboard', function () {
+    $owner = User::factory()->owner()->create([
         'password' => 'password123',
     ]);
 
     $response = post(route('login.attempt'), [
+        'email' => $owner->email,
+        'password' => 'password123',
+    ]);
+
+    $response->assertRedirect(route('owner.dashboard'));
+    assertAuthenticatedAs($owner, 'web');
+});
+
+test('web login preserves intended url redirect for supported portal roles', function () {
+    $superAdmin = User::factory()->superAdmin()->create([
+        'password' => 'password123',
+    ]);
+    $gym = Gym::factory()->create();
+    $owner = User::factory()->owner($gym)->create([
+        'password' => 'password123',
+    ]);
+
+    get(route('platform.invitations.index'))->assertRedirect(route('login'));
+
+    post(route('login.attempt'), [
+        'email' => $superAdmin->email,
+        'password' => 'password123',
+    ])->assertRedirect(route('platform.invitations.index'));
+
+    actingAs($superAdmin, 'web')->post(route('logout'))->assertRedirect(route('login'));
+
+    get(route('owner.gyms.show', $gym))->assertRedirect(route('login'));
+
+    post(route('login.attempt'), [
+        'email' => $owner->email,
+        'password' => 'password123',
+    ])->assertRedirect(route('owner.gyms.show', $gym));
+});
+
+test('web login prevents unsupported roles from establishing a session and never redirects to pulse', function () {
+    $unsupportedUser = User::factory()->create([
+        'role' => UserRole::USER->value,
+        'password' => 'password123',
+    ]);
+
+    $response = from(route('login'))->post(route('login.attempt'), [
+        'email' => $unsupportedUser->email,
+        'password' => 'password123',
+        'remember' => '1',
+    ]);
+
+    $response->assertRedirect(route('login'))
+        ->assertSessionHasErrors(['email' => __('auth.unauthorized_access')])
+        ->assertCookieMissing(Auth::guard('web')->getRecallerName());
+    expect($response->headers->get('Location'))->not->toContain('/'.ltrim((string) config('pulse.path', 'pulse'), '/'));
+    assertGuest('web');
+
+    from(route('login'))->post(route('login.attempt'), [
+        'email' => $unsupportedUser->email,
+        'password' => 'wrong-password',
+    ])->assertRedirect(route('login'))
+        ->assertSessionHasErrors(['email' => __('auth.failed')]);
+    assertGuest('web');
+});
+
+test('already authenticated web users visiting login are redirected to their portal or rejected if unsupported', function () {
+    $superAdmin = User::factory()->superAdmin()->create();
+    $owner = User::factory()->owner()->create();
+    $unsupportedUser = User::factory()->create(['role' => UserRole::USER->value]);
+
+    actingAs($superAdmin, 'web')
+        ->get(route('login'))
+        ->assertRedirect(route('platform.gyms.index'));
+
+    actingAs($owner, 'web')
+        ->get(route('login'))
+        ->assertRedirect(route('owner.dashboard'));
+
+    actingAs($unsupportedUser, 'web')
+        ->get(route('login'))
+        ->assertForbidden();
+});
+
+test('web login fails with invalid credentials', function () {
+    $user = User::factory()->superAdmin()->create([
+        'password' => 'password123',
+    ]);
+
+    $response = from(route('login'))->post(route('login.attempt'), [
         'email' => $user->email,
         'password' => 'wrong-password',
     ]);
 
-    $response->assertSessionHasErrors('email');
+    $response->assertRedirect(route('login'))
+        ->assertSessionHasErrors(['email' => __('auth.failed')]);
     assertGuest('web');
 });
 
 test('authenticated web user can log out', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->superAdmin()->create();
 
     actingAs($user, 'web')
         ->post(route('logout'))

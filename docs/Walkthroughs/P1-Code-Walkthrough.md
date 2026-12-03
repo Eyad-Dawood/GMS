@@ -26,7 +26,8 @@ Keeps `/login` as a single web entry point and routes each role to its portal af
 **Reading path (in execution order):**
 
 1. [auth.php](../../routes/web/auth.php) (loaded from [web.php](../../routes/web.php)) — `login` / `login.attempt` (`guest:web` + `throttle:sensitive`) and `logout` (`auth:web`).
-1. [AuthController.php](../../app/Http/Controllers/Web/AuthController.php) — `login()` and `defaultRedirectFor()`: redirects `SUPER_ADMIN` to `platform.gyms.index`, `OWNER` to `owner.dashboard`, and fallback roles to `/pulse`.
+2. [AuthController.php](../../app/Http/Controllers/Web/AuthController.php) — `login()` uses `Auth::guard('web')->attemptWhen(...)` with `UserRole::canAccessWebPortal()` so unsupported roles cannot establish a web session (and never fall back to Pulse), while `defaultRedirectFor()` routes `SUPER_ADMIN` to `platform.gyms.index` and `OWNER` to `owner.dashboard` (preserving `redirect()->intended(...)`).
+3. [bootstrap/app.php](../../bootstrap/app.php) — `$middleware->redirectUsersTo(...)` redirects already-authenticated `SUPER_ADMIN` / `OWNER` users visiting `guest:web` routes to `UserRole::defaultWebRouteName()` and throws `403` `BusinessException` for unsupported roles.
 
     **Tests:** [SuperAdminBootstrapTest.php](../../tests/Feature/P1/SuperAdminBootstrapTest.php), [WebAuthTest.php](../../tests/Feature/WebAuthTest.php)
 
@@ -120,4 +121,4 @@ Lists provisioned gyms and supports searching by gym or owner metadata without e
 - **Concurrent `OwnerInvitationService::issue()` calls:** no row lock exists on the email address when two SuperAdmins issue invitations for the same email at the exact same instant.
 - **Consistent email normalization:** [NormalizesEmail.php](../../app/Traits/Normalizations/NormalizesEmail.php) is enforced at FormRequest, CLI, service, and Eloquent mutator (`User`, `OwnerInvitation`) boundaries so queries use indexed `where('email', ...)` instead of `whereRaw('LOWER(email) = ?')`.
 - **`BelongsToGym` mass-query caveat:** write guards rely on Eloquent model events (`creating`/`updating`/`deleting`); mass `Model::query()->update(...)` bypasses model events (though the global `gym` scope still applies), and `DB::table(...)` bypasses both.
-- **Environment gap (`P1-A4`):** all **73** Pest tests pass and Mailpit + `queue:work database` verified delivery, rollback suppression, and retry recovery; executing `queue:work redis` remains pending until Docker Desktop or local `phpredis` is available.
+- **Environment gap (`P1-A4`):** all **77** Pest tests pass and Mailpit + `queue:work database` verified delivery, rollback suppression, and retry recovery; executing `queue:work redis` remains pending until Docker Desktop or local `phpredis` is available.

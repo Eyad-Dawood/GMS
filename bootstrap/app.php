@@ -6,6 +6,7 @@ use App\Http\Middleware\CheckUserRole;
 use App\Http\Middleware\IdentifyTenant;
 use App\Http\Middleware\RequestTracingMiddleware;
 use App\Http\Middleware\SetAppLocale;
+use App\Models\User;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -28,6 +29,16 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => CheckUserRole::class,
             'tenant' => IdentifyTenant::class,
         ]);
+        $middleware->redirectUsersTo(function (Request $request): string {
+            $user = $request->user('web');
+            $routeName = $user instanceof User ? $user->role->defaultWebRouteName() : null;
+
+            if ($routeName === null) {
+                throw new BusinessException(__('auth.unauthorized_access'), HttpStatus::FORBIDDEN);
+            }
+
+            return route($routeName);
+        });
         $middleware->throttleApi('api');
         $middleware->api(prepend: [
             RequestTracingMiddleware::class,
