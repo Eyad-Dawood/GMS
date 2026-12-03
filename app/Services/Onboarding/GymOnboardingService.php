@@ -13,32 +13,23 @@ use App\Models\BillingAccount;
 use App\Models\Gym;
 use App\Models\OwnerInvitation;
 use App\Models\User;
+use App\Services\Gym\GymSlugService;
 use App\Settings\BusinessSettings;
 use App\Traits\Normalizations\NormalizesEmail;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class GymOnboardingService
 {
     use NormalizesEmail;
-
-    private const DEFAULT_GYM_SLUG = 'gym';
-
-    private const MAX_SLUG_LENGTH = 255;
-
-    private const MAX_SLUG_ATTEMPTS = 5;
-
-    private const SLUG_SUFFIX_LENGTH = 6;
-
-    private const GYM_SLUG_UNIQUE_INDEX = 'gyms_slug_unique';
 
     private const USER_EMAIL_UNIQUE_INDEX = 'users_email_unique';
 
     public function __construct(
         protected OwnerInvitationService $invitationService,
         protected BusinessSettings $businessSettings,
+        protected GymSlugService $gymSlugService,
     ) {}
 
     /**
@@ -221,7 +212,16 @@ class GymOnboardingService
             'trial_ends_at' => $trialEndsAt,
         ]);
 
-        $gym = $this->createGymWithUniqueSlug($billingAccount, $gymName, $data->timezone);
+        $gym = $this->gymSlugService->createWithUniqueSlug(
+            $gymName,
+            fn (string $slug): Gym => Gym::query()->create([
+                'billing_account_id' => $billingAccount->id,
+                'name' => $gymName,
+                'slug' => $slug,
+                'timezone' => $data->timezone,
+            ]),
+        );
+
         $owner = $this->createOwnerUser($invitation, $data, $gym);
         $owner->markEmailAsVerified();
 
@@ -253,44 +253,6 @@ class GymOnboardingService
     }
 
     /**
-     * Persist a gym with a globally unique slug using savepoint-backed bounded retries on slug collisions.
-     *
-     * @throws BusinessException
-     * @throws UniqueConstraintViolationException
-     */
-    protected function createGymWithUniqueSlug(BillingAccount $billingAccount, string $gymName, string $timezone): Gym
-    {
-        $baseSlug = $this->buildBaseSlug($gymName);
-        $lastException = null;
-
-        for ($attempt = 1; $attempt <= self::MAX_SLUG_ATTEMPTS; $attempt++) {
-            $slug = $this->buildSlugCandidate($baseSlug, $attempt);
-
-            try {
-                /** @var Gym */
-                return DB::transaction(fn (): Gym => Gym::query()->create([
-                    'billing_account_id' => $billingAccount->id,
-                    'name' => $gymName,
-                    'slug' => $slug,
-                    'timezone' => $timezone,
-                ]));
-            } catch (UniqueConstraintViolationException $exception) {
-                if (! $this->isUniqueConstraintOn($exception, self::GYM_SLUG_UNIQUE_INDEX, 'slug')) {
-                    throw $exception;
-                }
-
-                $lastException = $exception;
-            }
-        }
-
-        throw new BusinessException(
-            __('onboarding.gym_slug_conflict'),
-            HttpStatus::CONFLICT,
-            previous: $lastException,
-        );
-    }
-
-    /**
      * Persist the new owner user, attributing email unique constraint violations accurately.
      *
      * @throws BusinessException
@@ -308,7 +270,7 @@ class GymOnboardingService
                 'gym_id' => $gym->id,
             ]);
         } catch (UniqueConstraintViolationException $exception) {
-            if ($this->isUniqueConstraintOn($exception, self::USER_EMAIL_UNIQUE_INDEX, 'email')) {
+            if ($this->isUserEmailUniqueViolation($exception)) {
                 throw new BusinessException(
                     __('onboarding.email_already_registered'),
                     HttpStatus::CONFLICT,
@@ -321,50 +283,15 @@ class GymOnboardingService
     }
 
     /**
-     * Build a normalized, column-bounded base slug from the gym name.
+     * Determine whether a unique constraint violation specifically targets users.email across supported drivers.
      */
-    protected function buildBaseSlug(string $gymName): string
+    protected function isUserEmailUniqueViolation(UniqueConstraintViolationException $exception): bool
     {
-        $slug = rtrim(substr(Str::slug($gymName), 0, self::MAX_SLUG_LENGTH), '-');
-
-        return $slug === '' ? self::DEFAULT_GYM_SLUG : $slug;
-    }
-
-    /**
-     * Build the slug candidate for the current attempt, respecting the 255-character column limit.
-     */
-    protected function buildSlugCandidate(string $baseSlug, int $attempt): string
-    {
-        if ($attempt === 1) {
-            return $baseSlug;
-        }
-
-        $maxBaseLength = self::MAX_SLUG_LENGTH - self::SLUG_SUFFIX_LENGTH - 1;
-        $truncatedBase = rtrim(substr($baseSlug, 0, $maxBaseLength), '-');
-
-        if ($truncatedBase === '') {
-            $truncatedBase = self::DEFAULT_GYM_SLUG;
-        }
-
-        return "{$truncatedBase}-{$this->generateSlugSuffix()}";
-    }
-
-    /**
-     * Generate a 6-character random lowercase alphanumeric collision suffix.
-     */
-    protected function generateSlugSuffix(): string
-    {
-        return Str::lower(Str::random(self::SLUG_SUFFIX_LENGTH));
-    }
-
-    /**
-     * Determine whether a unique constraint violation belongs to the expected index or column.
-     */
-    protected function isUniqueConstraintOn(
-        UniqueConstraintViolationException $exception,
-        string $indexName,
-        string $columnName,
-    ): bool {
-        return $exception->index === $indexName || in_array($columnName, $exception->columns, true);
+        return $exception->index === self::USER_EMAIL_UNIQUE_INDEX
+            || (
+                $exception->index === null
+                && $exception->columns === ['email']
+                && str_contains($exception->getMessage(), 'users.email')
+            );
     }
 }

@@ -12,6 +12,7 @@ use App\Models\OwnerInvitation;
 use App\Models\User;
 use App\Notifications\Auth\SendOtpNotification;
 use App\Notifications\Onboarding\OwnerInvitationNotification;
+use App\Services\Gym\GymSlugService;
 use App\Services\Onboarding\GymOnboardingService;
 use App\Services\Onboarding\OwnerInvitationService;
 use App\Settings\BusinessSettings;
@@ -579,7 +580,7 @@ it('stops after five slug attempts, rolls back the transaction, and preserves th
     $superAdmin = User::factory()->superAdmin()->create();
     $issued = captureIssuedInvitationToken($superAdmin, 'exhausted-slug@example.com', 'Collide Gym');
 
-    $service = new class(app(OwnerInvitationService::class), app(BusinessSettings::class)) extends GymOnboardingService
+    $slugService = new class extends GymSlugService
     {
         public int $suffixAttempts = 0;
 
@@ -590,6 +591,12 @@ it('stops after five slug attempts, rolls back the transaction, and preserves th
             return 'fixed1';
         }
     };
+
+    $service = new GymOnboardingService(
+        app(OwnerInvitationService::class),
+        app(BusinessSettings::class),
+        $slugService,
+    );
 
     $thrown = null;
 
@@ -607,9 +614,9 @@ it('stops after five slug attempts, rolls back the transaction, and preserves th
 
     expect($thrown)->toBeInstanceOf(BusinessException::class)
         ->and($thrown->getStatusCode())->toBe(409)
-        ->and($thrown->getMessage())->toBe(__('onboarding.gym_slug_conflict'))
+        ->and($thrown->getMessage())->toBe(__('gym.slug_conflict'))
         ->and($thrown->getPrevious())->toBeInstanceOf(UniqueConstraintViolationException::class)
-        ->and($service->suffixAttempts)->toBe(4) // attempt 1 uses base slug; attempts 2..5 generate suffixes
+        ->and($slugService->suffixAttempts)->toBe(4) // attempt 1 uses base slug; attempts 2..5 generate suffixes
         ->and(Gym::query()->count())->toBe(2)
         ->and(BillingAccount::query()->count())->toBe(2)
         ->and(User::query()->where('email', 'exhausted-slug@example.com')->exists())->toBeFalse()
