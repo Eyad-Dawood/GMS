@@ -7,7 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\Onboarding\AcceptOwnerInvitationRequest;
 use App\Models\User;
 use App\Services\Onboarding\GymOnboardingService;
-use App\Services\Onboarding\OwnerInvitationService;
 use DateTimeZone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,10 +15,7 @@ use Illuminate\Support\Facades\Auth;
 
 class OwnerInvitationAcceptanceController extends Controller
 {
-    public function __construct(
-        protected GymOnboardingService $onboardingService,
-        protected OwnerInvitationService $invitationService,
-    ) {}
+    public function __construct(protected GymOnboardingService $onboardingService) {}
 
     /**
      * Render the invitation acceptance form or replay the accepting owner's existing gym.
@@ -51,14 +47,11 @@ class OwnerInvitationAcceptanceController extends Controller
     {
         /** @var User|null $actingUser */
         $actingUser = $request->user('web');
-        $existingInvitation = $this->invitationService->findByPlainToken($token);
+        $replayedGymId = $this->onboardingService->findAcceptingOwnerReplayGymId($token, $actingUser);
 
-        if (
-            $existingInvitation !== null
-            && $this->onboardingService->isAcceptingOwnerReplay($existingInvitation, $actingUser)
-        ) {
+        if ($replayedGymId !== null) {
             return redirect()
-                ->route('owner.gyms.show', $existingInvitation->gym_id)
+                ->route('owner.gyms.show', $replayedGymId)
                 ->with('status', __('onboarding.invitation_already_completed'));
         }
 

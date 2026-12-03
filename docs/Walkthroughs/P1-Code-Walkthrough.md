@@ -58,7 +58,7 @@ Opens an invitation link, atomically provisions `BillingAccount` + `Gym` + `User
 **Reading path (in execution order):**
 
 1. [onboarding.php](../../routes/web/onboarding.php) — `onboarding.invitations.show` and `onboarding.invitations.store` (`throttle:sensitive`).
-1. [OwnerInvitationAcceptanceController.php](../../app/Http/Controllers/Web/Onboarding/OwnerInvitationAcceptanceController.php) — `show()` and `store()`: short-circuits authenticated owner replay before form validation, runs acceptance, logs in the new owner, regenerates the session, and lets `BusinessException` propagate to the centralized exception handler.
+1. [OwnerInvitationAcceptanceController.php](../../app/Http/Controllers/Web/Onboarding/OwnerInvitationAcceptanceController.php) — `show()` and `store()`: short-circuits authenticated owner replay via `GymOnboardingService::findAcceptingOwnerReplayGymId()` before form validation, runs acceptance, logs in the new owner, regenerates the session, and lets `BusinessException` propagate to the centralized exception handler.
 1. [AcceptOwnerInvitationRequest.php](../../app/Http/Requests/Web/Onboarding/AcceptOwnerInvitationRequest.php) — spreads `GymRules::NAME`, `UserRules::NAME`, `UserRules::newPassword()`, `GymRules::tier()`, and `GymRules::TIMEZONE`.
 1. [GymOnboardingService.php](../../app/Services/Onboarding/GymOnboardingService.php) — core onboarding logic:
     - `inspectForDisplay()` & `isAcceptingOwnerReplay()`: permits replay only for the authenticated accepting owner; throws `BusinessException` (`410` `HttpStatus::GONE`) to unauthenticated or foreign visitors without disclosing gym/owner details, and `404`/`409`/`410` for invalid states.
@@ -82,7 +82,7 @@ Allows returning owners to access only their own gym workspace and enforces fail
 1. [TenantContext.php](../../app/Services/Tenancy/TenantContext.php) — singleton holding the active `gymId` for the current execution unit.
 1. [AppServiceProvider.php](../../app/Providers/AppServiceProvider.php) — `configureTenantWorkerCleanup()`: clears `TenantContext` on `Queue::before`, `Queue::after`, and `Queue::failing` so workers never leak context across jobs.
 1. [IdentifyTenant.php](../../app/Http/Middleware/IdentifyTenant.php) — `handle()`: verifies `user->gym_id` exists in `gyms` (throws `BusinessException` with `HttpStatus::FORBIDDEN` when missing/invalid, rendered centrally by [bootstrap/app.php](../../bootstrap/app.php)) and clears `TenantContext` inside `finally`.
-1. [GymDashboardController.php](../../app/Http/Controllers/Web/Owner/GymDashboardController.php) — `redirectToGym()` and `show()`: throws `BusinessException` (`403`) on foreign gym IDs and renders [show.blade.php](../../resources/views/owner/gyms/show.blade.php).
+1. [GymDashboardController.php](../../app/Http/Controllers/Web/Owner/GymDashboardController.php) — `redirectToGym()` and `show()`: delegates active-tenant and user gym authorization to `TenantContext::assertUserCanAccessGym()` and renders [show.blade.php](../../resources/views/owner/gyms/show.blade.php).
 1. [BelongsToGym.php](../../app/Models/Concerns/BelongsToGym.php) — `bootBelongsToGym()`: fail-closed global read scope (`1 = 0` when context is missing), `creating`/`updating`/`deleting` ownership guards, plus `assertOwnedByCurrentGym()` and `existsInCurrentGymRule()`.
 
     **Tests:** [TenantIsolationTest.php](../../tests/Feature/P1/TenantIsolationTest.php)
@@ -96,7 +96,7 @@ Lists provisioned gyms and supports searching by gym or owner metadata without e
 **Reading path (in execution order):**
 
 1. [platform.php](../../routes/web/platform.php) & [ListGymsRequest.php](../../app/Http/Requests/Web/Platform/ListGymsRequest.php) — `platform.gyms.index` route and search query `q` validation.
-1. [GymController.php](../../app/Http/Controllers/Web/Platform/GymController.php) — `index()`: eager-loads `billingAccount` and `owner` and filters by gym `name`/`slug` or owner `name`/`email`.
+1. [GymController.php](../../app/Http/Controllers/Web/Platform/GymController.php) — `index()`: eager-loads `billingAccount` and `owner` and delegates search filtering across gym/owner fields to `Gym::scopeSearch()`.
 1. [index.blade.php](../../resources/views/platform/gyms/index.blade.php) — renders SaaS tier, timezone, and local/UTC trial end.
 
     **Tests:** [TenantIsolationTest.php](../../tests/Feature/P1/TenantIsolationTest.php)

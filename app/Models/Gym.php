@@ -8,6 +8,7 @@ use App\Models\Concerns\HasPagination;
 use Carbon\CarbonImmutable;
 use Database\Factories\GymFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +27,32 @@ class Gym extends Model
 {
     /** @use HasFactory<GymFactory> */
     use HasFactory, HasPagination;
+
+    /**
+     * Scope gyms matching a search term across gym metadata and owner identity.
+     *
+     * @param  Builder<Gym>  $query
+     * @return Builder<Gym>
+     */
+    public function scopeSearch(Builder $query, ?string $term): Builder
+    {
+        $search = trim((string) $term);
+
+        if ($search === '') {
+            return $query;
+        }
+
+        $like = '%'.$search.'%';
+
+        return $query->where(function (Builder $nested) use ($like): void {
+            $nested->where('name', 'like', $like)
+                ->orWhere('slug', 'like', $like)
+                ->orWhereHas('owner', function (Builder $ownerQuery) use ($like): void {
+                    $ownerQuery->where('name', 'like', $like)
+                        ->orWhere('email', 'like', $like);
+                });
+        });
+    }
 
     /**
      * Get the billing account associated with this gym tenant.

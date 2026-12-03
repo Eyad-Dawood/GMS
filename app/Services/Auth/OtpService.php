@@ -73,6 +73,25 @@ class OtpService
     }
 
     /**
+     * Verify an OTP for a possibly-unknown user and execute the follow-up mutation atomically.
+     *
+     * @param  callable(User): void  $afterVerify
+     *
+     * @throws BusinessException
+     */
+    public function verifyAndExecute(?User $user, OtpPurpose $purpose, string $code, callable $afterVerify): void
+    {
+        if (! $user) {
+            $this->rejectUnknownUserWithConstantTime($code);
+        }
+
+        DB::transaction(function () use ($user, $purpose, $code, $afterVerify): void {
+            $this->verify($user, $purpose, $code);
+            $afterVerify($user);
+        });
+    }
+
+    /**
      * Guard against timing-based email enumeration so response time matches a wrong OTP.
      *
      * @throws BusinessException

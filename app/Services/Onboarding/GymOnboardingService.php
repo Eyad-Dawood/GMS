@@ -119,6 +119,23 @@ class GymOnboardingService
     }
 
     /**
+     * Resolve the existing gym ID when an authenticated owner replays an already-accepted invitation.
+     */
+    public function findAcceptingOwnerReplayGymId(string $plainToken, ?User $actingUser): ?int
+    {
+        $existingInvitation = $this->invitationService->findByPlainToken($plainToken);
+
+        if (
+            $existingInvitation === null
+            || ! $this->isAcceptingOwnerReplay($existingInvitation, $actingUser)
+        ) {
+            return null;
+        }
+
+        return (int) $existingInvitation->gym_id;
+    }
+
+    /**
      * Determine whether the authenticated visitor is the owner who originally accepted this invitation.
      */
     public function isAcceptingOwnerReplay(OwnerInvitation $invitation, ?User $actingUser): bool

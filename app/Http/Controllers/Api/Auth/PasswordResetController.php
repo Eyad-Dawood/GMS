@@ -11,7 +11,6 @@ use App\Models\User;
 use App\Services\Auth\OtpService;
 use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 
 #[Group('Auth')]
 class PasswordResetController extends Controller
@@ -42,20 +41,18 @@ class PasswordResetController extends Controller
     public function reset(ResetPasswordRequest $request): JsonResponse
     {
         $validated = $request->validated();
-
         $user = User::where('email', $validated['email'])->first();
 
-        if (! $user) {
-            $this->otpService->rejectUnknownUserWithConstantTime($validated['code']);
-        }
-
-        DB::transaction(function () use ($user, $validated): void {
-            $this->otpService->verify($user, OtpPurpose::PASSWORD_RESET, $validated['code']);
-
-            $user->update([
-                'password' => $validated['password'],
-            ]);
-        });
+        $this->otpService->verifyAndExecute(
+            $user,
+            OtpPurpose::PASSWORD_RESET,
+            $validated['code'],
+            function (User $verifiedUser) use ($validated): void {
+                $verifiedUser->update([
+                    'password' => $validated['password'],
+                ]);
+            }
+        );
 
         return $this->respondMessage(__('auth.password_reset_successfully'));
     }

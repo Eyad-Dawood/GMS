@@ -2,8 +2,6 @@
 
 namespace App\Http\Controllers\Web\Owner;
 
-use App\Enums\Http\HttpStatus;
-use App\Exceptions\BusinessException;
 use App\Http\Controllers\Controller;
 use App\Models\Gym;
 use App\Services\Tenancy\TenantContext;
@@ -28,15 +26,7 @@ class GymDashboardController extends Controller
      */
     public function show(Request $request, Gym $gym): View
     {
-        $activeTenantId = $this->tenantContext->id();
-
-        if (
-            $activeTenantId === null
-            || (int) $gym->id !== $activeTenantId
-            || (int) $request->user('web')?->gym_id !== (int) $gym->id
-        ) {
-            throw new BusinessException(__('auth.unauthorized_access'), HttpStatus::FORBIDDEN);
-        }
+        $this->tenantContext->assertUserCanAccessGym($request->user('web'), $gym);
 
         $gym->load('billingAccount');
 

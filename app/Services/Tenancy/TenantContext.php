@@ -2,6 +2,11 @@
 
 namespace App\Services\Tenancy;
 
+use App\Enums\Http\HttpStatus;
+use App\Exceptions\BusinessException;
+use App\Models\Gym;
+use App\Models\User;
+
 class TenantContext
 {
     private ?int $gymId = null;
@@ -36,6 +41,23 @@ class TenantContext
     public function clear(): void
     {
         $this->gymId = null;
+    }
+
+    /**
+     * Assert that the active tenant context and authenticated user are authorized for the given gym.
+     *
+     * @throws BusinessException
+     */
+    public function assertUserCanAccessGym(?User $user, Gym $gym): void
+    {
+        if (
+            $this->gymId === null
+            || $user === null
+            || (int) $gym->id !== $this->gymId
+            || (int) $user->gym_id !== (int) $gym->id
+        ) {
+            throw new BusinessException(__('auth.unauthorized_access'), HttpStatus::FORBIDDEN);
+        }
     }
 
     /**

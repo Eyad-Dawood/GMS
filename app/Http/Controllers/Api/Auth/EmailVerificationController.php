@@ -13,7 +13,6 @@ use App\Models\User;
 use App\Services\Auth\OtpService;
 use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 
 #[Group('Auth')]
 class EmailVerificationController extends Controller
@@ -28,21 +27,16 @@ class EmailVerificationController extends Controller
     public function verify(VerifyEmailRequest $request): JsonResponse
     {
         $validated = $request->validated();
+        $user = $this->findUnverifiedUser($validated['email']);
 
-        $user = User::where('email', $validated['email'])->first();
-
-        if ($user && $user->hasVerifiedEmail()) {
-            throw new BusinessException(__('auth.email_already_verified'), HttpStatus::BAD_REQUEST);
-        }
-
-        if (! $user) {
-            $this->otpService->rejectUnknownUserWithConstantTime($validated['code']);
-        }
-
-        DB::transaction(function () use ($user, $validated): void {
-            $this->otpService->verify($user, OtpPurpose::EMAIL_VERIFICATION, $validated['code']);
-            $user->markEmailAsVerified();
-        });
+        $this->otpService->verifyAndExecute(
+            $user,
+            OtpPurpose::EMAIL_VERIFICATION,
+            $validated['code'],
+            function (User $verifiedUser): void {
+                $verifiedUser->markEmailAsVerified();
+            }
+        );
 
         return $this->respondMessage(__('auth.email_verified_successfully'));
     }
@@ -53,17 +47,28 @@ class EmailVerificationController extends Controller
     public function resend(ResendVerificationOtpRequest $request): JsonResponse
     {
         $validated = $request->validated();
-
-        $user = User::where('email', $validated['email'])->first();
-
-        if ($user && $user->hasVerifiedEmail()) {
-            throw new BusinessException(__('auth.email_already_verified'), HttpStatus::BAD_REQUEST);
-        }
+        $user = $this->findUnverifiedUser($validated['email']);
 
         if ($user) {
             $this->otpService->send($user, OtpPurpose::EMAIL_VERIFICATION);
         }
 
         return $this->respondMessage(__('auth.verification_otp_sent'));
+    }
+
+    /**
+     * Locate a user by email and ensure their address is not already verified.
+     *
+     * @throws BusinessException
+     */
+    protected function findUnverifiedUser(string $email): ?User
+    {
+        $user = User::where('email', $email)->first();
+
+        if ($user && $user->hasVerifiedEmail()) {
+            throw new BusinessException(__('auth.email_already_verified'), HttpStatus::BAD_REQUEST);
+        }
+
+        return $user;
     }
 }
