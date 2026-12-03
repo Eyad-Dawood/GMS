@@ -36,7 +36,7 @@ class MonitoringServiceProvider extends ServiceProvider
             }
 
             return $user !== null
-                && in_array($user->role, [UserRole::ADMIN, UserRole::SUPER_ADMIN], true);
+                && in_array($user->role, [UserRole::SUPER_ADMIN], true);
         });
     }
 

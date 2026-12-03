@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\Validator;
 class ProvisionSuperAdmin extends Command
 {
     use NormalizesEmail;
-    use NormalizesEmail;
 
     /**
      * The name and signature of the console command.
