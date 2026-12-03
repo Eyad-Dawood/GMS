@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Notifications\Onboarding\OwnerInvitationNotification;
 use App\Services\Onboarding\GymOnboardingService;
 use App\Services\Onboarding\OwnerInvitationService;
+use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
@@ -397,4 +398,26 @@ it('propagates ValidationException for registered email conflicts and BusinessEx
     // Unknown invitation token renders 404 via the centralized handler.
     get(route('onboarding.invitations.show', ['token' => 'nonexistent-token']))
         ->assertNotFound();
+});
+
+it('uses the configured BusinessSettings owner invitation expiry hours without rebuilding', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+
+    $settings = app(BusinessSettings::class);
+    $settings->owner_invitation_expiry_hours = 12;
+    $settings->save();
+
+    actingAs($superAdmin, 'web')
+        ->get(route('platform.invitations.index'))
+        ->assertOk()
+        ->assertSee('12 hours');
+
+    $this->travelTo(CarbonImmutable::parse('2026-06-01 10:00:00', 'UTC'));
+    $issued = captureIssuedInvitationToken($superAdmin, 'custom-expiry@example.com', 'Custom Expiry Gym');
+
+    $this->travelTo(CarbonImmutable::parse('2026-06-01 21:59:59', 'UTC'));
+    get(route('onboarding.invitations.show', ['token' => $issued['token']]))->assertOk();
+
+    $this->travelTo(CarbonImmutable::parse('2026-06-01 22:00:00', 'UTC'));
+    get(route('onboarding.invitations.show', ['token' => $issued['token']]))->assertStatus(410);
 });

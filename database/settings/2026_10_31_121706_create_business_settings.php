@@ -6,7 +6,11 @@ return new class extends SettingsMigration
 {
     public function up(): void
     {
-        // Add your business settings migrations here, e.g.:
-        // $this->migrator->add('business.max_items_per_user', 5);
+        $this->migrator->add('business.owner_invitation_expiry_hours', 48);
+    }
+
+    public function down(): void
+    {
+        $this->migrator->deleteIfExists('business.owner_invitation_expiry_hours');
     }
 };

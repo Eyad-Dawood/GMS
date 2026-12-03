@@ -9,6 +9,7 @@ use App\Exceptions\BusinessException;
 use App\Models\OwnerInvitation;
 use App\Models\User;
 use App\Notifications\Onboarding\OwnerInvitationNotification;
+use App\Settings\BusinessSettings;
 use App\Traits\Normalizations\NormalizesEmail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -18,8 +19,10 @@ class OwnerInvitationService
 {
     use NormalizesEmail;
 
+    public function __construct(protected BusinessSettings $businessSettings) {}
+
     /**
-     * Issue a new single-use 48-hour owner invitation, superseding any prior pending invitation for that email.
+     * Issue a new single-use owner invitation with the configured validity window, superseding any prior pending invitation for that email.
      *
      * @throws BusinessException
      * @throws ValidationException
@@ -39,7 +42,7 @@ class OwnerInvitationService
 
             $plainToken = bin2hex(random_bytes(32));
             $issuedAt = now()->utc();
-            $expiresAt = $issuedAt->toImmutable()->addHours(48);
+            $expiresAt = $issuedAt->toImmutable()->addHours($this->businessSettings->owner_invitation_expiry_hours);
 
             /** @var OwnerInvitation $invitation */
             $invitation = OwnerInvitation::query()->create([

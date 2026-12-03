@@ -107,7 +107,7 @@ class OwnerInvitation extends Model
     }
 
     /**
-     * Determine whether the 48-hour invitation validity window has elapsed.
+     * Determine whether the invitation validity window has elapsed.
      */
     public function isExpired(): bool
     {

@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Enums\Onboarding\OwnerInvitationStatus;
 use App\Models\OwnerInvitation;
 use App\Models\User;
+use App\Settings\BusinessSettings;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -25,7 +26,7 @@ class OwnerInvitationFactory extends Factory
             'token_hash' => hash('sha256', bin2hex(random_bytes(32))),
             'status' => OwnerInvitationStatus::PENDING->value,
             'invited_by_user_id' => User::factory()->superAdmin(),
-            'expires_at' => now()->utc()->addHours(48),
+            'expires_at' => now()->utc()->addHours(app(BusinessSettings::class)->owner_invitation_expiry_hours),
             'superseded_at' => null,
             'accepted_at' => null,
             'accepted_by_user_id' => null,

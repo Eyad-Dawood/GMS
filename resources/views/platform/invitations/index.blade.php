@@ -7,7 +7,7 @@
         <div>
             <h1 class="text-2xl font-semibold text-slate-900">Owner Onboarding Invitations</h1>
             <p class="mt-1 text-sm text-slate-600">
-                Single-use links valid for 48 hours. Issuing an invitation starts no trial until accepted.
+                Single-use links valid for {{ $expiryHours }} hours. Issuing an invitation starts no trial until accepted.
             </p>
         </div>
 

@@ -6,8 +6,7 @@ use Spatie\LaravelSettings\Settings;
 
 class BusinessSettings extends Settings
 {
-    // Add your business settings properties here, e.g.:
-    // public int $max_items_per_user;
+    public int $owner_invitation_expiry_hours;
 
     public static function group(): string
     {

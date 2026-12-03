@@ -7,13 +7,17 @@ use App\Http\Requests\Web\Platform\StoreOwnerInvitationRequest;
 use App\Models\OwnerInvitation;
 use App\Models\User;
 use App\Services\Onboarding\OwnerInvitationService;
+use App\Settings\BusinessSettings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class OwnerInvitationController extends Controller
 {
-    public function __construct(protected OwnerInvitationService $invitationService) {}
+    public function __construct(
+        protected OwnerInvitationService $invitationService,
+        protected BusinessSettings $businessSettings,
+    ) {}
 
     /**
      * Display owner onboarding invitations and the invite issuance form.
@@ -27,11 +31,12 @@ class OwnerInvitationController extends Controller
 
         return view('platform.invitations.index', [
             'invitations' => $invitations,
+            'expiryHours' => $this->businessSettings->owner_invitation_expiry_hours,
         ]);
     }
 
     /**
-     * Issue a single-use 48-hour owner invitation email.
+     * Issue a single-use owner invitation email.
      */
     public function store(StoreOwnerInvitationRequest $request): RedirectResponse
     {
