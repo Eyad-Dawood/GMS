@@ -13,6 +13,7 @@ use App\Models\BillingAccount;
 use App\Models\Gym;
 use App\Models\OwnerInvitation;
 use App\Models\User;
+use App\Settings\BusinessSettings;
 use App\Traits\Normalizations\NormalizesEmail;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
@@ -23,7 +24,22 @@ class GymOnboardingService
 {
     use NormalizesEmail;
 
-    public function __construct(protected OwnerInvitationService $invitationService) {}
+    private const DEFAULT_GYM_SLUG = 'gym';
+
+    private const MAX_SLUG_LENGTH = 255;
+
+    private const MAX_SLUG_ATTEMPTS = 5;
+
+    private const SLUG_SUFFIX_LENGTH = 6;
+
+    private const GYM_SLUG_UNIQUE_INDEX = 'gyms_slug_unique';
+
+    private const USER_EMAIL_UNIQUE_INDEX = 'users_email_unique';
+
+    public function __construct(
+        protected OwnerInvitationService $invitationService,
+        protected BusinessSettings $businessSettings,
+    ) {}
 
     /**
      * Inspect an invitation token for display without disclosing accepted outcomes to unauthenticated or foreign visitors.
@@ -60,7 +76,7 @@ class GymOnboardingService
     }
 
     /**
-     * Atomically accept a valid single-use owner invitation and provision the gym, owner, billing account, and 336-hour trial.
+     * Atomically accept a valid single-use owner invitation and provision the gym, owner, billing account, and configured trial.
      *
      * @throws BusinessException
      */
@@ -68,36 +84,32 @@ class GymOnboardingService
     {
         $tokenHash = $this->invitationService->hashPlainToken($plainToken);
 
-        try {
-            return DB::transaction(function () use ($tokenHash, $data, $actingUser): OwnerOnboardingResult {
-                /** @var OwnerInvitation|null $invitation */
-                $invitation = OwnerInvitation::query()
-                    ->where('token_hash', $tokenHash)
-                    ->lockForUpdate()
-                    ->first();
+        return DB::transaction(function () use ($tokenHash, $data, $actingUser): OwnerOnboardingResult {
+            /** @var OwnerInvitation|null $invitation */
+            $invitation = OwnerInvitation::query()
+                ->where('token_hash', $tokenHash)
+                ->lockForUpdate()
+                ->first();
 
-                if (! $invitation) {
-                    throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::NOT_FOUND);
-                }
+            if (! $invitation) {
+                throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::NOT_FOUND);
+            }
 
-                if ($invitation->status === OwnerInvitationStatus::ACCEPTED) {
-                    return $this->handleAcceptedInvitation($invitation, $actingUser);
-                }
+            if ($invitation->status === OwnerInvitationStatus::ACCEPTED) {
+                return $this->handleAcceptedInvitation($invitation, $actingUser);
+            }
 
-                $this->guardInvitationAcceptability($invitation, lockEmailForUpdate: true);
+            $this->guardInvitationAcceptability($invitation, lockEmailForUpdate: true);
 
-                $acceptedAt = now()->utc();
-                $claimed = $this->claimPendingInvitation($invitation, $acceptedAt);
+            $acceptedAt = now()->utc();
+            $claimed = $this->claimPendingInvitation($invitation, $acceptedAt);
 
-                if ($claimed !== 1) {
-                    throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::CONFLICT);
-                }
+            if ($claimed !== 1) {
+                throw new BusinessException(__('onboarding.invitation_unavailable'), HttpStatus::CONFLICT);
+            }
 
-                return $this->provisionGymTenant($invitation, $data, $acceptedAt);
-            });
-        } catch (UniqueConstraintViolationException) {
-            throw new BusinessException(__('onboarding.email_already_registered'), HttpStatus::CONFLICT);
-        }
+            return $this->provisionGymTenant($invitation, $data, $acceptedAt);
+        });
     }
 
     /**
@@ -190,7 +202,7 @@ class GymOnboardingService
     }
 
     /**
-     * Provision the billing account, gym tenant, owner user, and exact 336-hour trial.
+     * Provision the billing account, gym tenant, owner user, and configured trial window.
      */
     protected function provisionGymTenant(
         OwnerInvitation $invitation,
@@ -198,7 +210,7 @@ class GymOnboardingService
         Carbon $acceptedAt,
     ): OwnerOnboardingResult {
         $trialStartsAt = $acceptedAt->toImmutable()->utc();
-        $trialEndsAt = $trialStartsAt->addHours(336);
+        $trialEndsAt = $trialStartsAt->addHours($this->businessSettings->gym_trial_duration_hours);
         $gymName = trim($data->gymName);
 
         /** @var BillingAccount $billingAccount */
@@ -209,22 +221,8 @@ class GymOnboardingService
             'trial_ends_at' => $trialEndsAt,
         ]);
 
-        /** @var Gym $gym */
-        $gym = Gym::query()->create([
-            'billing_account_id' => $billingAccount->id,
-            'name' => $gymName,
-            'slug' => $this->generateUniqueSlug($gymName),
-            'timezone' => $data->timezone,
-        ]);
-
-        /** @var User $owner */
-        $owner = User::query()->create([
-            'name' => trim($data->ownerName),
-            'email' => $this->normalizeEmail($invitation->email),
-            'password' => $data->password,
-            'role' => UserRole::OWNER,
-            'gym_id' => $gym->id,
-        ]);
+        $gym = $this->createGymWithUniqueSlug($billingAccount, $gymName, $data->timezone);
+        $owner = $this->createOwnerUser($invitation, $data, $gym);
         $owner->markEmailAsVerified();
 
         $invitation->update([
@@ -255,23 +253,118 @@ class GymOnboardingService
     }
 
     /**
-     * Generate a unique URL-safe slug for the new gym tenant.
+     * Persist a gym with a globally unique slug using savepoint-backed bounded retries on slug collisions.
+     *
+     * @throws BusinessException
+     * @throws UniqueConstraintViolationException
      */
-    protected function generateUniqueSlug(string $gymName): string
+    protected function createGymWithUniqueSlug(BillingAccount $billingAccount, string $gymName, string $timezone): Gym
     {
-        $base = Str::slug($gymName);
-        if ($base === '') {
-            $base = 'gym';
+        $baseSlug = $this->buildBaseSlug($gymName);
+        $lastException = null;
+
+        for ($attempt = 1; $attempt <= self::MAX_SLUG_ATTEMPTS; $attempt++) {
+            $slug = $this->buildSlugCandidate($baseSlug, $attempt);
+
+            try {
+                /** @var Gym */
+                return DB::transaction(fn (): Gym => Gym::query()->create([
+                    'billing_account_id' => $billingAccount->id,
+                    'name' => $gymName,
+                    'slug' => $slug,
+                    'timezone' => $timezone,
+                ]));
+            } catch (UniqueConstraintViolationException $exception) {
+                if (! $this->isUniqueConstraintOn($exception, self::GYM_SLUG_UNIQUE_INDEX, 'slug')) {
+                    throw $exception;
+                }
+
+                $lastException = $exception;
+            }
         }
 
-        $slug = $base;
-        $suffix = 2;
+        throw new BusinessException(
+            __('onboarding.gym_slug_conflict'),
+            HttpStatus::CONFLICT,
+            previous: $lastException,
+        );
+    }
 
-        while (Gym::query()->where('slug', $slug)->exists()) {
-            $slug = "{$base}-{$suffix}";
-            $suffix++;
+    /**
+     * Persist the new owner user, attributing email unique constraint violations accurately.
+     *
+     * @throws BusinessException
+     * @throws UniqueConstraintViolationException
+     */
+    protected function createOwnerUser(OwnerInvitation $invitation, AcceptOwnerInvitationData $data, Gym $gym): User
+    {
+        try {
+            /** @var User */
+            return User::query()->create([
+                'name' => trim($data->ownerName),
+                'email' => $this->normalizeEmail($invitation->email),
+                'password' => $data->password,
+                'role' => UserRole::OWNER,
+                'gym_id' => $gym->id,
+            ]);
+        } catch (UniqueConstraintViolationException $exception) {
+            if ($this->isUniqueConstraintOn($exception, self::USER_EMAIL_UNIQUE_INDEX, 'email')) {
+                throw new BusinessException(
+                    __('onboarding.email_already_registered'),
+                    HttpStatus::CONFLICT,
+                    previous: $exception,
+                );
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Build a normalized, column-bounded base slug from the gym name.
+     */
+    protected function buildBaseSlug(string $gymName): string
+    {
+        $slug = rtrim(substr(Str::slug($gymName), 0, self::MAX_SLUG_LENGTH), '-');
+
+        return $slug === '' ? self::DEFAULT_GYM_SLUG : $slug;
+    }
+
+    /**
+     * Build the slug candidate for the current attempt, respecting the 255-character column limit.
+     */
+    protected function buildSlugCandidate(string $baseSlug, int $attempt): string
+    {
+        if ($attempt === 1) {
+            return $baseSlug;
         }
 
-        return $slug;
+        $maxBaseLength = self::MAX_SLUG_LENGTH - self::SLUG_SUFFIX_LENGTH - 1;
+        $truncatedBase = rtrim(substr($baseSlug, 0, $maxBaseLength), '-');
+
+        if ($truncatedBase === '') {
+            $truncatedBase = self::DEFAULT_GYM_SLUG;
+        }
+
+        return "{$truncatedBase}-{$this->generateSlugSuffix()}";
+    }
+
+    /**
+     * Generate a 6-character random lowercase alphanumeric collision suffix.
+     */
+    protected function generateSlugSuffix(): string
+    {
+        return Str::lower(Str::random(self::SLUG_SUFFIX_LENGTH));
+    }
+
+    /**
+     * Determine whether a unique constraint violation belongs to the expected index or column.
+     */
+    protected function isUniqueConstraintOn(
+        UniqueConstraintViolationException $exception,
+        string $indexName,
+        string $columnName,
+    ): bool {
+        return $exception->index === $indexName || in_array($columnName, $exception->columns, true);
     }
 }

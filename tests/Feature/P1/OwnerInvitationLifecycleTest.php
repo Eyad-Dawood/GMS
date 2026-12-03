@@ -16,6 +16,7 @@ use App\Services\Onboarding\GymOnboardingService;
 use App\Services\Onboarding\OwnerInvitationService;
 use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\SendQueuedNotifications;
@@ -484,4 +485,210 @@ it('hashes onboarding tokens using the configured auth.tokens.hash_algo algorith
         'tier' => SubscriptionTier::STARTER->value,
         'timezone' => 'UTC',
     ])->assertRedirect();
+});
+
+it('uses the configured BusinessSettings gym trial duration hours during onboarding', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+
+    $settings = app(BusinessSettings::class);
+    $settings->gym_trial_duration_hours = 168;
+    $settings->save();
+
+    $this->travelTo(CarbonImmutable::parse('2026-06-01 10:00:00', 'UTC'));
+    $issued = captureIssuedInvitationToken($superAdmin, 'custom-trial@example.com', 'Custom Trial Gym');
+
+    get(route('onboarding.invitations.show', ['token' => $issued['token']]))
+        ->assertOk()
+        ->assertSee('168-hour');
+
+    post(route('onboarding.invitations.store', ['token' => $issued['token']]), [
+        'gym_name' => 'Custom Trial Gym',
+        'owner_name' => 'Custom Trial Owner',
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => SubscriptionTier::STARTER->value,
+        'timezone' => 'UTC',
+    ])->assertRedirect();
+
+    $gym = Gym::query()->with('billingAccount')->where('name', 'Custom Trial Gym')->firstOrFail();
+
+    expect($gym->trialDurationHours())->toBe(168)
+        ->and($gym->trialEndsAtUtc()->format('Y-m-d H:i:s'))->toBe('2026-06-08 10:00:00');
+
+    get(route('owner.gyms.show', $gym))
+        ->assertOk()
+        ->assertSee('Trial Window (168 Hours)');
+});
+
+it('recovers from real database gym slug collisions via savepoints and respects the 255-character slug bound', function (): void {
+    Gym::factory()->create([
+        'name' => 'PowerFit Gym',
+        'slug' => 'powerfit-gym',
+    ]);
+
+    $superAdmin = User::factory()->superAdmin()->create();
+    $issued = captureIssuedInvitationToken($superAdmin, 'slug-collision@example.com', 'PowerFit Gym');
+
+    post(route('onboarding.invitations.store', ['token' => $issued['token']]), [
+        'gym_name' => 'PowerFit Gym',
+        'owner_name' => 'Collision Owner',
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => SubscriptionTier::STARTER->value,
+        'timezone' => 'UTC',
+    ])->assertRedirect();
+
+    $createdGym = Gym::query()
+        ->where('slug', '!=', 'powerfit-gym')
+        ->firstOrFail();
+
+    expect($createdGym->slug)->toMatch('/^powerfit-gym-[a-z0-9]{6}$/')
+        ->and(Gym::query()->count())->toBe(2)
+        ->and(User::query()->where('email', 'slug-collision@example.com')->exists())->toBeTrue();
+
+    // 255-character gym name collision still truncates safely to <= 255 chars on retry.
+    $longName = str_repeat('a', 255);
+    Gym::factory()->create([
+        'name' => $longName,
+        'slug' => $longName,
+    ]);
+
+    $longIssued = captureIssuedInvitationToken($superAdmin, 'long-slug@example.com', $longName);
+
+    post(route('onboarding.invitations.store', ['token' => $longIssued['token']]), [
+        'gym_name' => $longName,
+        'owner_name' => 'Long Slug Owner',
+        'password' => 'StrongPass123!',
+        'password_confirmation' => 'StrongPass123!',
+        'tier' => SubscriptionTier::STARTER->value,
+        'timezone' => 'UTC',
+    ])->assertRedirect();
+
+    $longCreatedGym = Gym::query()
+        ->whereNotIn('slug', ['powerfit-gym', $createdGym->slug, $longName])
+        ->firstOrFail();
+
+    expect(strlen($longCreatedGym->slug))->toBe(255)
+        ->and($longCreatedGym->slug)->toMatch('/^a{248}-[a-z0-9]{6}$/');
+});
+
+it('stops after five slug attempts, rolls back the transaction, and preserves the underlying database cause', function (): void {
+    Gym::factory()->create(['name' => 'Collide Gym', 'slug' => 'collide-gym']);
+    Gym::factory()->create(['name' => 'Collide Gym', 'slug' => 'collide-gym-fixed1']);
+
+    $superAdmin = User::factory()->superAdmin()->create();
+    $issued = captureIssuedInvitationToken($superAdmin, 'exhausted-slug@example.com', 'Collide Gym');
+
+    $service = new class(app(OwnerInvitationService::class), app(BusinessSettings::class)) extends GymOnboardingService
+    {
+        public int $suffixAttempts = 0;
+
+        protected function generateSlugSuffix(): string
+        {
+            $this->suffixAttempts++;
+
+            return 'fixed1';
+        }
+    };
+
+    $thrown = null;
+
+    try {
+        $service->accept($issued['token'], new AcceptOwnerInvitationData(
+            gymName: 'Collide Gym',
+            ownerName: 'Exhausted Owner',
+            password: 'StrongPass123!',
+            tier: SubscriptionTier::STARTER,
+            timezone: 'UTC',
+        ));
+    } catch (BusinessException $exception) {
+        $thrown = $exception;
+    }
+
+    expect($thrown)->toBeInstanceOf(BusinessException::class)
+        ->and($thrown->getStatusCode())->toBe(409)
+        ->and($thrown->getMessage())->toBe(__('onboarding.gym_slug_conflict'))
+        ->and($thrown->getPrevious())->toBeInstanceOf(UniqueConstraintViolationException::class)
+        ->and($service->suffixAttempts)->toBe(4) // attempt 1 uses base slug; attempts 2..5 generate suffixes
+        ->and(Gym::query()->count())->toBe(2)
+        ->and(BillingAccount::query()->count())->toBe(2)
+        ->and(User::query()->where('email', 'exhausted-slug@example.com')->exists())->toBeFalse()
+        ->and($issued['invitation']->fresh()->status)->toBe(OwnerInvitationStatus::PENDING);
+});
+
+it('attributes real database user email collisions without masking non-slug database constraint errors', function (): void {
+    $superAdmin = User::factory()->superAdmin()->create();
+    $service = app(GymOnboardingService::class);
+
+    // 1. Real DB unique violation on users.email maps to email_already_registered (409) with preserved previous exception.
+    $emailRaceIssued = captureIssuedInvitationToken($superAdmin, 'mid-race@example.com', 'Email Race Gym');
+    $injectedConflict = false;
+
+    User::creating(function () use (&$injectedConflict): void {
+        if ($injectedConflict) {
+            return;
+        }
+
+        $injectedConflict = true;
+
+        User::query()->insert([
+            'name' => 'Concurrent User',
+            'email' => 'mid-race@example.com',
+            'password' => 'hashed-secret',
+            'role' => UserRole::USER->value,
+            'created_at' => now()->utc(),
+            'updated_at' => now()->utc(),
+        ]);
+    });
+
+    $emailException = null;
+
+    try {
+        $service->accept($emailRaceIssued['token'], new AcceptOwnerInvitationData(
+            gymName: 'Email Race Gym',
+            ownerName: 'Race Owner',
+            password: 'StrongPass123!',
+            tier: SubscriptionTier::STARTER,
+            timezone: 'UTC',
+        ));
+    } catch (BusinessException $exception) {
+        $emailException = $exception;
+    } finally {
+        User::flushEventListeners();
+    }
+
+    expect($emailException)->toBeInstanceOf(BusinessException::class)
+        ->and($emailException->getStatusCode())->toBe(409)
+        ->and($emailException->getMessage())->toBe(__('onboarding.email_already_registered'))
+        ->and($emailException->getPrevious())->toBeInstanceOf(UniqueConstraintViolationException::class)
+        ->and(Gym::query()->where('name', 'Email Race Gym')->exists())->toBeFalse()
+        ->and(BillingAccount::query()->where('name', 'Email Race Gym')->exists())->toBeFalse()
+        ->and($emailRaceIssued['invitation']->fresh()->status)->toBe(OwnerInvitationStatus::PENDING);
+
+    // 2. Real DB unique violation on a non-slug gym column (gyms.id) is neither retried nor misreported as email conflict.
+    $existingGym = Gym::factory()->create(['slug' => 'existing-pk-gym']);
+    $pkRaceIssued = captureIssuedInvitationToken($superAdmin, 'pk-race@example.com', 'Unique PK Gym');
+    $gymCreateAttempts = 0;
+
+    Gym::creating(function (Gym $gym) use ($existingGym, &$gymCreateAttempts): void {
+        $gymCreateAttempts++;
+        $gym->id = $existingGym->id;
+    });
+
+    try {
+        expect(fn () => $service->accept($pkRaceIssued['token'], new AcceptOwnerInvitationData(
+            gymName: 'Unique PK Gym',
+            ownerName: 'PK Owner',
+            password: 'StrongPass123!',
+            tier: SubscriptionTier::STARTER,
+            timezone: 'UTC',
+        )))->toThrow(UniqueConstraintViolationException::class);
+    } finally {
+        Gym::flushEventListeners();
+    }
+
+    expect($gymCreateAttempts)->toBe(1)
+        ->and(Gym::query()->where('name', 'Unique PK Gym')->exists())->toBeFalse()
+        ->and(BillingAccount::query()->where('name', 'Unique PK Gym')->exists())->toBeFalse()
+        ->and($pkRaceIssued['invitation']->fresh()->status)->toBe(OwnerInvitationStatus::PENDING);
 });

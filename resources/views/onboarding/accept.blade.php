@@ -4,9 +4,9 @@
 
 @section('content')
     <div class="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-8 shadow-xs">
-        <h1 class="text-2xl font-semibold text-slate-900">Set Up Your Gym & Start Your 14-Day Trial</h1>
+        <h1 class="text-2xl font-semibold text-slate-900">Set Up Your Gym & Start Your Trial</h1>
         <p class="mt-2 text-sm text-slate-600">
-            Accepting invitation for <strong>{{ $invitation->email }}</strong>. Your 14-day (336-hour) trial begins when you submit this form.
+            Accepting invitation for <strong>{{ $invitation->email }}</strong>. Your {{ $trialDurationHours }}-hour trial begins when you submit this form.
         </p>
 
         <form method="POST" action="{{ route('onboarding.invitations.store', ['token' => $token]) }}" class="mt-6 flex flex-col gap-5">

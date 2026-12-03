@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\Billing\SubscriptionTier;
 use App\Models\BillingAccount;
+use App\Settings\BusinessSettings;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -24,7 +25,7 @@ class BillingAccountFactory extends Factory
             'name' => fake()->company().' Gym',
             'subscription_tier' => SubscriptionTier::STARTER->value,
             'trial_starts_at' => $startsAt,
-            'trial_ends_at' => $startsAt->addHours(336),
+            'trial_ends_at' => $startsAt->addHours(app(BusinessSettings::class)->gym_trial_duration_hours),
         ];
     }
 

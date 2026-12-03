@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\Onboarding\AcceptOwnerInvitationRequest;
 use App\Models\User;
 use App\Services\Onboarding\GymOnboardingService;
+use App\Settings\BusinessSettings;
 use DateTimeZone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,7 +17,10 @@ use Illuminate\Support\Facades\Auth;
 
 class OwnerInvitationAcceptanceController extends Controller
 {
-    public function __construct(protected GymOnboardingService $onboardingService) {}
+    public function __construct(
+        protected GymOnboardingService $onboardingService,
+        protected BusinessSettings $businessSettings,
+    ) {}
 
     /**
      * Render the invitation acceptance form or replay the accepting owner's existing gym.
@@ -38,6 +42,7 @@ class OwnerInvitationAcceptanceController extends Controller
             'token' => $token,
             'tiers' => SubscriptionTier::cases(),
             'timezones' => DateTimeZone::listIdentifiers(),
+            'trialDurationHours' => $this->businessSettings->gym_trial_duration_hours,
         ]);
     }
 

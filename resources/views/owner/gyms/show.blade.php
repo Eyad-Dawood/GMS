@@ -18,7 +18,7 @@
 
     <div class="grid gap-6 md:grid-cols-2">
         <section class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-            <h2 class="text-base font-semibold text-slate-900">Trial Window (336 Hours)</h2>
+            <h2 class="text-base font-semibold text-slate-900">Trial Window ({{ $gym->trialDurationHours() }} Hours)</h2>
             <dl class="mt-4 flex flex-col gap-3 text-sm">
                 <div class="flex justify-between gap-4">
                     <dt class="text-slate-500">Started (Gym Local)</dt>

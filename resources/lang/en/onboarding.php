@@ -11,6 +11,7 @@ return [
     'email_ignore' => 'If you did not expect this invitation, you can safely ignore this email.',
 
     'email_already_registered' => 'An account with this email address already exists.',
+    'gym_slug_conflict' => 'Unable to assign a unique gym identifier right now. Please try again.',
     'invitation_expired' => 'This invitation link has expired.',
     'invitation_superseded' => 'This invitation link has been superseded by a newer invitation.',
     'invitation_unavailable' => 'This invitation link is no longer available.',

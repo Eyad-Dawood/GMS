@@ -113,11 +113,19 @@ class Gym extends Model
     }
 
     /**
-     * Get the exact UTC trial end instant (336 hours after start).
+     * Get the exact UTC trial end instant.
      */
     public function trialEndsAtUtc(): CarbonImmutable
     {
         return $this->billingAccount->trial_ends_at->utc();
+    }
+
+    /**
+     * Get the total trial duration in hours.
+     */
+    public function trialDurationHours(): int
+    {
+        return (int) $this->trialStartsAtUtc()->diffInHours($this->trialEndsAtUtc());
     }
 
     /**
