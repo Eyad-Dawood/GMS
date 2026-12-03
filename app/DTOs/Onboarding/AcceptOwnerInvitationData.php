@@ -23,7 +23,7 @@ final readonly class AcceptOwnerInvitationData
      *     gym_name: string,
      *     owner_name: string,
      *     password: string,
-     *     tier: SubscriptionTier|string,
+     *     tier: string,
      *     timezone: string
      * }  $data
      */
@@ -33,9 +33,7 @@ final readonly class AcceptOwnerInvitationData
             gymName: $data['gym_name'],
             ownerName: $data['owner_name'],
             password: $data['password'],
-            tier: $data['tier'] instanceof SubscriptionTier
-                ? $data['tier']
-                : SubscriptionTier::from($data['tier']),
+            tier: SubscriptionTier::from($data['tier']),
             timezone: $data['timezone'],
         );
     }
