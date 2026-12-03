@@ -83,7 +83,7 @@ For the §8 MVP checkpoint, reconcile the named core items, safeguards, API hand
 
 **Status**
 
-In Progress (2026-12-02). P1 implementation, Blade portals, tenant boundary, P1-A1/P1-A2/P1-A3, Pint, Vite build, and Mailpit + `database` queue worker checks passed. P1-A4 remains open on Redis worker execution because Docker Desktop was unavailable and local PHP lacks `phpredis`. P1-U1–P1-U5 remain pending human acceptance.
+Completed (agent verification closed 2026-12-03). P1 implementation, Blade portals, tenant boundary, P1-A1–P1-A4, G1–G6, Pint, Vite build, Mailpit + `database` queue worker, and Docker Compose Redis worker (`phpredis` + `redis:7-alpine`) checks all passed. P1-U1–P1-U5 remain pending human acceptance.
 
 **Objective**
 
@@ -120,7 +120,7 @@ An owner can return to their own gym after sign-in. A SuperAdmin can locate it t
 - [x] <a id="p1-a1"></a>**P1-A1** Test all tiers, the 48-hour expiry boundary, reissue, address conflicts at issue and acceptance, refusal to disclose an existing outcome on unauthenticated replay, authenticated owner replay, simultaneous acceptance and partial failure. Assert exactly one gym/owner/trial, a 336-hour interval and correct local display across a UTC-offset change. Verify only SuperAdmin can invite, issue starts no trial and successful acceptance links one billing association. Failed acceptance creates no partial records.
 - [x] <a id="p1-a2"></a>**P1-A2** On a fresh database prove private bootstrap, zero accounts seeded by `DatabaseSeeder`, removal of the legacy `register-admin` endpoint, and denial of guest, foreign-gym or missing-context reads and writes. Verify tenant ownership on create/update, including missing context and scoped related IDs, disposable migration rollback, web session and `SUPER_ADMIN`-only `viewPulse` controls, and existing JWT behavior.
 - [x] <a id="p1-a3"></a>**P1-A3** Complete G1–G5 for this slice. Record actual tests, applicable migrations, regressions, Rules.md review and acceptance handoff in [shared memory](Implementation-Memory.md).
-- [ ] <a id="p1-a4"></a>**P1-A4** Using a disposable mailbox and Redis worker, verify the issued invitation belongs to the intended recipient and gym onboarding attempt. Capture a committed send, retry outcome and rolled-back issuance without delivery. Keep credentials and invitation secrets out of evidence. _(Partial: Mailpit SMTP + `queue:work database` verified committed send, retry recovery, and rolled-back suppression; Redis worker run pending Docker Compose / `phpredis` availability.)_
+- [x] <a id="p1-a4"></a>**P1-A4** Using a disposable mailbox and Redis worker, verify the issued invitation belongs to the intended recipient and gym onboarding attempt. Capture a committed send, retry outcome and rolled-back issuance without delivery. Keep credentials and invitation secrets out of evidence. _(Verified 2026-12-03 on isolated Docker Compose `app`/`worker`/`redis:7-alpine`/`mysql:8.0` + `axllent/mailpit` with `phpredis`, alongside earlier SQLite + `queue:work database` run: committed send delivered `#1` to `committed-redis-owner@gms.local` for `Atlas Iron Gym`, rolled-back transaction produced 0 rows/0 Redis jobs/0 emails, and transient SMTP outage scheduled retry in Redis delayed set (`ZCARD=1`, `failed_jobs=0`) before attempt 2 recovered and delivered `#3` to `retry-redis-owner@gms.local` for `Recovery Fitness Club`.)_
 
 **User Acceptance Testing Checklist**
 
