@@ -43,7 +43,7 @@ Use a disposable gym A and gym B with the appropriate role accounts, subscriptio
 
 ## Sequence and release checkpoints
 
-P1 establishes trial entitlements. P2 owns subsequent subscription changes. Facility and staffing work can consume P1 entitlements before a billing provider exists. P4a delivers the first working drawer after staff access and before any reception collection. Walk-in profile registration, included bookings and non-desk payments have their own prerequisites. P20 extends drawer reporting. P7–9 deliver attendance, P10–13 classes and P14–19 coaching and reminders. Independent paths may proceed as their own inputs become available.
+P1 establishes trial entitlements. P2 owns subsequent subscription changes. Facility and staffing work can consume P1 entitlements independently of P2. P2 uses externally verified manual payments. P4a delivers the first working drawer after staff access and before any reception collection. Walk-in profile registration, included bookings and non-desk payments have their own prerequisites. P20 extends drawer reporting. P7–9 deliver attendance, P10–13 classes and P14–19 coaching and reminders. Independent paths may proceed as their own inputs become available.
 
 For the §8 MVP checkpoint, reconcile the named core items, safeguards, API handoff and external client evidence with the release owner. Record whether paid SaaS conversion, owner P&L, platform metrics and reminder delivery are launch requirements (D27). Include P4a wherever reception collects at launch. Verify the appropriate F2–F8 journeys at MVP and again for growth integrations. An unresolved milestone allocation gates release sign-off, not P1.
 
@@ -144,57 +144,69 @@ Record the bootstrap role, tested invitation and retry outcomes, timezone exampl
 
 **Status**
 
-Not Started
+Not Started. D04 was approved on 2026-12-04. The plan is ready for explicit implementation approval. Agent verification and human acceptance are pending.
 
 **Objective**
 
-The SuperAdmin can manage a gym’s tier and a gym owner can see the approved outcome of trial expiry or failed payment.
+SuperAdmin records externally verified SaaS payments. The billing account’s trial, paid term, grace and restrictions follow their effective deadlines automatically. Each owner can see what their gym can access and how to resolve a restriction.
 
 **Dependencies and Prerequisites**
 
-P1. D04 for pricing, trial conversion, cap semantics, downgrade, billing integration, grace/lock and recovery. U03/U05 determine trial origin and initial tier. U04 defines shared Enterprise billing. D27 sets the release milestone for paid conversion independently of onboarding.
+P1 is complete, including human acceptance. Reuse its billing account, selected tier, stored trial dates, tenant boundary, portals and queued mail. The [D04 decision record](Implementation-Memory.md#d04) specifies the lifecycle, operation permissions, quota definitions and deferred work. U03–U05 and U07–U10 cover the trial and separate Enterprise gym tenants under shared billing. Use disposable payment references, mailboxes and the existing scheduler and Redis worker for verification. Manual collection requires no payment provider or sandbox. D27 gates release sign-off only.
 
 **Scope**
 
-Platform billing and subscription state, entitlement limits, owner notices and access enforcement. Consumer features enforce their respective limits as they arrive.
+Monthly EGP billing per `BillingAccount`, manual collection and corrections, historical agreed prices, tier changes, automatic expiry and grace, selective access restrictions and contact-only emails. P2 delivers the policies and checks existing entry points. P3 owns branch creation, P4 trainer changes, and P5–P6 member activation and reactivation. Later attendance, settlement and messaging workflows exercise the D04 operation rules under G2.
 
 **PRD Requirements**
 
-§§1.2, 3 subscriptions, 4.5.1–2, 5 queues.
+§§1.2, 3 (SuperAdmin billing authority), 4.5.1–2 (tiers, 14-day trial and failure handling), 5 (queues).
 
 **Implementation Plan**
 
-1. Expose a SuperAdmin subscription workflow and owner-facing status. Persist Starter (150 active members/3 trainers/1 location), Growth (500/10/1) and Enterprise (unlimited members/trainers, multiple branches). Trials inherit the signup selection (U05). Enterprise bills separate gym tenants under a shared account (U04).
-2. Implement approved trial conversion, billing updates and failure notification/lock workflow with authenticated provider events or the approved billing input. Apply the outcome across portal, API and queued actions as specified.
-3. Handle repeated and out-of-order notifications and recovery without double charging, duplicating a notice or reopening the wrong gym.
+1. Extend the existing platform gym directory and owner workspace. Keep one account-wide subscription and the P1 entitlement source. Set the first owner as the billing contact. Show each assigned owner the tier, limits, effective state, local deadlines and resolution instructions. Expose subscription mutations and detailed collection history only to SuperAdmin.
+2. Capture the tier, agreed amount, EGP currency and explicit dates of each period when agreed or due. Use configurable Starter/Growth development prices in `BusinessSettings` and a negotiated Enterprise price per account. Keep historical agreements stable. Calculate monthly deadlines from the original UTC anchor, clamp shorter months and return to the anchor day. Preserve populated P1 accounts and their one 336-hour trial.
+3. Accept verified full-amount manual payments with a stable external reference. Record failures and attributable corrections separately, preserving the original evidence. Use external payment time to select the period and confirmation time to restore live access when valid. Commit the evidence, period and state changes atomically. Handle concurrent, repeated and out-of-order input without applying money or access twice.
+4. Apply trial and paid tier changes under D04. Check target limits when scheduling and immediately before activation. Explain blocking limits. Require an audited agreement revision with matching evidence for a prepaid trial change and explicit resolution of any externally collected but invalidated downgrade.
+5. Evaluate the centralized Subscription Access Policy at request or job execution time, after ordinary authorization and tenant checks. Schedule transition recording and contact-only notices. Freeze the grace deadline at onset. Queue the 3-day and 1-day trial and paid expiry reminders and the applicable grace, restriction and restoration notices after commit. Deduplicate deliveries across retries and sibling gyms.
 
 **Business Rules and Edge Cases**
 
-Only SuperAdmin manages SaaS billing. Owner reads their permitted status. Do not equate tenant billing with a member’s gym membership or invent Enterprise location caps.
+- Unpaid trials restrict at expiry without grace. Early payment preserves the full trial. If a paid term ends without confirmed renewal, grace starts automatically at its original due time, even without a recorded decline. Normal access and the previous tier continue until settlement or the captured grace deadline (default 72 elapsed hours). Declines and corrections cannot restart it.
+- For renewal payment within the original unpaid period, keep its original dates, including after grace. At or after that period’s end, start a fresh month anchored at verified payment time. Suspension creates no accumulating unpaid months. Preserve any intervening restriction. A late confirmation of a purchase that has itself expired cannot restore live access.
+- Current settings apply only to uncommitted periods. Reject short, excess or unverifiable payments pending external reconciliation. No automatic deletion, deactivation, repricing or over-cap activation may resolve an invalid downgrade. Starter is 150 active members/3 trainers/1 location, Growth 500/10/1 and Enterprise unlimited members/trainers with multi-branch support.
+- The [D04 operation table](Implementation-Memory.md#d04) applies to current surfaces and future consumers. Keep SaaS payments separate from member and reception payments. Defer automatic provider collection, prepaid multi-month offers, discounts, installments, partial payments, balances, refunds, chargebacks and billing-contact reassignment.
 
 **Expected Deliverables**
 
-A gym changes tiers and follows an auditable, repeatable subscription lifecycle.
+SuperAdmin can reconcile a payment, failure or correction to the account, period, price, tier and resulting access. An owner sees the outcome through an assigned gym’s dashboard. The designated contact receives the applicable notices once.
 
 **Agent Verification Checklist**
 
-- [ ] <a id="p2-a1"></a>**P2-A1** Test tier boundaries, trial expiry, failed collection, recovery and invalid/out-of-order events with a controlled clock and provider doubles.
-- [ ] <a id="p2-a2"></a>**P2-A2** Apply the approved D04 state table to available entry points, sibling facilities sharing billing and authorized recovery. Deny an owner changing even their own tier. Repeat the checks on later protected workflows under G2.
-- [ ] <a id="p2-a3"></a>**P2-A3** Complete G1–G5 for this slice. Record actual tests, applicable migrations, regressions, Rules.md review and acceptance handoff in [shared memory](Implementation-Memory.md).
+- [ ] <a id="p2-a1"></a>**P2-A1** Exercise the real manual collection workflow with a controlled clock. Cover early, at-expiry and late first payment, unpaid trial expiry, and an unpaid renewal without a decline. Test just before, at and after grace and period end, including delayed confirmation of an expired purchase. Verify the grace snapshot survives configuration changes and repeated failures. Use a January 31 UTC anchor through February and March, including leap-year and local-time display cases.
+- [ ] <a id="p2-a2"></a>**P2-A2** Use two Enterprise siblings in different timezones and a separately billed gym. Exercise authorized and denied web, applicable API/identity, and queued operations in each state, including a delayed scheduler or worker. Verify contact-only mail, owner status without collection history, denial of own/foreign billing mutations, restoration for both siblings and no change for the independent gym, sibling isolation and worker context cleanup. Under G2, later phases retest actual operational entry points.
+- [ ] <a id="p2-a3"></a>**P2-A3** Complete G1–G6, including populated P1 migration/rollback and auth/tenant regressions. For expiry fixtures prove the start/end interval or use real onboarding. The existing `BillingAccountFactory` advances a mutable start date. Record actual checks and the human handoff in [shared memory](Implementation-Memory.md), and maintain the P2 walkthrough during implementation.
+- [ ] <a id="p2-a4"></a>**P2-A4** Verify all tier boundaries, negotiated Enterprise pricing, committed price history after settings edits, ordinary trial changes, prepaid-trial change denial and audited revision. Verify paid changes at renewal, previous tier during unpaid grace, and a downgrade valid at scheduling but over cap at activation. Assert explanatory limits, preserved data and explicit resolution before confirming money collected for an invalid target. Exercise current location counts with fixtures. P4–P6 add real trainer/member cases as their data arrives.
+- [ ] <a id="p2-a5"></a>**P2-A5** Validate full EGP amount, reference, account, period and both timestamps. Verify that short, excess and unverifiable payments cannot be confirmed. Exercise concurrent confirmation, mismatched or reused evidence, a stale decline after payment, rollback and replay of an authorized correction. Verify one financial effect, original and corrected history, actor, reason, effective access and original deadlines. An independent gym keeps its prior state.
+- [ ] <a id="p2-a6"></a>**P2-A6** Exercise both reminder offsets for trial and paid expiry, and each lifecycle notice, with a disposable billing contact and another owner. Demonstrate scheduled delivery, retry without duplication, and rollback without delivery using the worker. Compare observed access before a delayed run with transition history after it catches up.
 
 **User Acceptance Testing Checklist**
 
-- [ ] <a id="p2-u1"></a>**P2-U1** As SuperAdmin, change a test gym between all three tiers and confirm its limits. Verify a second gym stays on its original tier.
-- [ ] <a id="p2-u2"></a>**P2-U2** As an owner, check the approved visibility of your subscription status. Attempt to change your own tier and another gym’s billing. Both mutations are denied.
-- [ ] <a id="p2-u3"></a>**P2-U3** As an owner with a trial ending or test payment declined, observe the approved notices, access restrictions and restoration after resolution.
+- [ ] <a id="p2-u1"></a>**P2-U1** As SuperAdmin, change an unpaid trial across all three tiers and check the displayed limits and original trial end. On a paid account schedule a valid change. Observe the previous tier during unpaid grace and the new tier on settlement. Compare an independently billed gym.
+- [ ] <a id="p2-u2"></a>**P2-U2** As owners of two assigned sibling gyms in different timezones, check the same deadline displayed locally, tier, limits and resolution instructions. Try changing your own tier, another gym’s billing and opening its workspace. Access is denied. Only SuperAdmin sees detailed collection history.
+- [ ] <a id="p2-u3"></a>**P2-U3** Use the supplied test clock and billing-contact mailbox. Observe the 3-day and 1-day reminders for a trial and a paid period, immediate restriction on an unpaid trial, and normal access in unpaid renewal grace followed by automatic restriction at its deadline. Confirm the applicable notices arrive once, the other owner sees status on their dashboard, and the contact alone receives subscription mail.
+- [ ] <a id="p2-u4"></a>**P2-U4** As SuperAdmin, confirm an early first payment and observe the full trial. Try an ordinary prepaid trial tier change, then review an authorized revision with matching evidence. Using renewal fixtures, compare settlement after restriction within the original term with payment after that term has elapsed. Check both timestamps, the resulting dates and access. Correct a mistaken confirmation and verify the original entry, reason and recalculated outcome.
+- [ ] <a id="p2-u5"></a>**P2-U5** With a supplied Enterprise fixture, schedule a one-location downgrade while eligible. At renewal use the fixture with a second sibling and external payment evidence for the proposed tier. Verify the location limit explains the refusal, both gyms survive, and settlement awaits explicit SuperAdmin resolution at the agreed terms.
 
 **Definition of Done**
 
-Close agent implementation when the phase record contains a billing transition history showing the approved failure and recovery behavior alongside the resulting access, all P2-A and G1–G5 evidence passes, and applicable decisions are resolved. Human acceptance remains pending for each P2-U scenario until the user confirms it.
+All P2-A checks and G1–G6 pass. Retain evidence linking the manual payment or correction, effective deadlines, observed access and actual notice delivery. Human scenarios stay pending until individually confirmed by the user.
 
 **Handoff Requirements**
 
-Record the approved billing state transitions, limits, event source, notification evidence and downstream entitlement check. Update the phase history and acceptance evidence in shared memory.
+Record the tested UTC and gym-local boundaries, manual payment and correction history, priced periods, billing-contact delivery evidence and permission results. Identify the entitlement and access checks each downstream producer must reuse. Track implementation, evidence, human acceptance and business decisions separately.
+
+For a common acceptance fixture, use a January 31, 2027 paid anchor at 10:00 UTC. Renewal is due February 28 at 10:00 UTC. With the 72-hour default, restriction begins March 3 at 10:00 UTC. Payment made March 10 buys February 28 through the March 31 renewal at 10:00 UTC. Payment made April 2 after continued suspension starts a fresh April 2 term. Run these as separate cases and record the confirmation time for each.
 
 <a id="p3"></a>
 
@@ -269,7 +281,7 @@ An owner can add and manage desk staff and trainers, who enter only their assign
 
 **Dependencies and Prerequisites**
 
-P1. Use the tenant and tier. Consume P3 assignments for multi-facility operation and P2 subscription changes when available. D03/D05 govern staff scope, credentials and revocation. D04 governs trainer-slot counting.
+P1. Use the tenant and tier. Consume P3 assignments for multi-facility operation and P2 subscription changes when available. D03/D05 govern staff scope, credentials and revocation. Apply the approved D04 trainer rule on activation, deactivation and revocation. Pending invitations consume no slot.
 
 **Scope**
 
@@ -368,7 +380,7 @@ An owner or receptionist can identify a walk-in, enroll them in a gym plan and a
 
 **Dependencies and Prerequisites**
 
-P1, P4. Use the trial tier and staff roster. D04 governs active-member counting, D05 identity, D06 plan/activation, profile/photo and visit policies, D11 class entitlements on an offer. P4a is required only for a reception collection. Walk-in registration and lookup can proceed without a sale. D18 governs any reception tender.
+P1, P4. Use the trial tier and staff roster. Apply the approved D04 distinct-member and freeze rules on activation and reactivation. D05 governs identity, D06 plan/activation, profile/photo and visit policies, D11 class entitlements on an offer. P4a is required only for a reception collection. Walk-in registration and lookup can proceed without a sale. D18 governs any reception tender.
 
 **Scope**
 
@@ -428,7 +440,7 @@ A trainee joins with a gym code and a trainee or trainer can authenticate and re
 
 **Dependencies and Prerequisites**
 
-P3–5. Use the gym code, staff identity and member assignments. D03/D05 govern identity across gyms, proof, signup/login, OTP channels and recovery. D06 governs status disclosure. D26 covers mobile handoff. U01/U02 retain JWT and external Flutter.
+P3–5. Use the gym code, staff identity and member assignments. D03/D05 govern identity across gyms, proof, signup/login, OTP channels and recovery. D06 governs status disclosure. D26 covers mobile handoff. U01/U02 retain JWT and external Flutter. If mobile enrollment activates or reactivates membership, reuse P5’s D04 quota check.
 
 **Scope**
 
@@ -1648,7 +1660,7 @@ The rows map requirements to implementation and acceptance evidence. “Planned�
 | §2 / §5 Redis counters/60s, Redis async queues and durable DB history                                                                                       | 1, 7–9, 19 and later queued deliveries             | [P1-A4](#p1-a4), [P7-A2](#p7-a2), [P8-A2](#p8-a2), [P19-A2](#p19-a2), [F5](#f5)                                                                      | Planned / worker and endpoint evidence separate                                |
 | §2 S3/object storage for private photos and documents                                                                                                       | 18                                                 | [P18-A1](#p18-a1)/[A2](#p18-a2), [F1](#f1)                                                                                                           | U12 confirms storage-only scope for non-photo documents / D16 for photo intake |
 | §2 / §5 Flutter iOS and Android, native camera/QR, 60fps                                                                                                    | 6–8, 10–19, 24                                     | [P7-U1](#p7-u1), [P8-U2](#p8-u2), [P18-U2](#p18-u2), [F6](#f6) / U02                                                                                 | API planned / external client acceptance                                       |
-| §3 Manage gym subscriptions and billing — SuperAdmin only                                                                                                   | 2                                                  | [P2-A2](#p2-a2)/[U1](#p2-u1)–[U3](#p2-u3)                                                                                                            | Planned / D04                                                                  |
+| §3 Manage gym subscriptions and billing — SuperAdmin only                                                                                                   | 2                                                  | [P2-A2](#p2-a2)/[A5](#p2-a5)/[U2](#p2-u2)                                                                                                            | D04 approved. P2 pending                                                                  |
 | §3 facilities and branding, SuperAdmin creates siblings, owner manages assigned gyms only                                                                   | 1, 3                                               | [P3-A2](#p3-a2)/[U1](#p3-u1)–[U3](#p3-u3)                                                                                                            | U04/U10 approved / D03 for facility fields and selection                       |
 | §3 Gym financial reports/P&L — owner only / SuperAdmin global SaaS only                                                                                     | 22, 26                                             | [P22-A2](#p22-a2)/[U3](#p22-u3), [P26-A2](#p26-a2)/[U1](#p26-u1)                                                                                     | Needs D20/D24                                                                  |
 | §3 Staff and trainer commissions — owner only                                                                                                               | 4, 21                                              | [P4-A2](#p4-a2), [P21-A2](#p21-a2)                                                                                                                   | Planned / D05/D19                                                              |
@@ -1684,8 +1696,8 @@ The rows map requirements to implementation and acceptance evidence. “Planned�
 | §4.4.1 plan duration, unlimited/restricted visits and freeze policy                                                                                         | 5, 7                                               | [P5-A1](#p5-a1)/[U1](#p5-u1)/[U2](#p5-u2), [P7-U3](#p7-u3)                                                                                           | Planned / D06                                                                  |
 | §4.4.2 opening float, cash sales (membership/PT/drinks/supplements), payouts, counted cash/card totals/variance report                                      | 4a, 20                                             | [P4a-U1](#p4a-u1), [P20-A1](#p20-a1)/[A2](#p20-a2)/[U1](#p20-u1)                                                                                     | Planned / D18                                                                  |
 | §4.4.3 fixed pay plus per-session commission and PT split                                                                                                   | 21                                                 | [P21-A1](#p21-a1)/[U1](#p21-u1)/[U2](#p21-u2)                                                                                                        | Needs D19                                                                      |
-| §4.5.1 Starter 150/3/1, Growth 500/10/1, Enterprise unlimited members/trainers and branches                                                                 | 2–5                                                | [P2-U1](#p2-u1), [P3-U2](#p3-u2), [P4-U2](#p4-u2), [P5-A2](#p5-a2)                                                                                   | Planned / D03/D04                                                              |
-| §4.5.2 automatic signup trial 14 days, payment failure lock/grace notifications                                                                             | 1–2                                                | [P1-A1](#p1-a1)/[A2](#p1-a2)/[A4](#p1-a4)/[U1](#p1-u1)/[U2](#p1-u2)/[U5](#p1-u5), [P2-A1](#p2-a1)/[U3](#p2-u3)                                       | U03/U05–U09 for onboarding / D04 open for later billing                        |
+| §4.5.1 Starter 150/3/1, Growth 500/10/1, Enterprise unlimited members/trainers and branches                                                                 | 2–6                                                | [P2-A4](#p2-a4)/[U1](#p2-u1)/[U5](#p2-u5), [P3-U2](#p3-u2), [P4-U2](#p4-u2), [P5-A2](#p5-a2)                                                                                   | D04 approved. D03 applies to facility workflows                                                              |
+| §4.5.2 automatic signup trial 14 days, payment failure lock/grace notifications                                                                             | 1–2                                                | [P1-A1](#p1-a1)/[A2](#p1-a2)/[A4](#p1-a4)/[U1](#p1-u1)/[U2](#p1-u2)/[U5](#p1-u5), [P2-A1](#p2-a1)/[A6](#p2-a6)/[U3](#p2-u3)/[U4](#p2-u4)                                       | P1 accepted. D04 approved for P2                        |
 | §6 preamble Accept JSON/bearer; §6.1 POST auth/login email/phone password/OTP, POST auth/register via gym_code, GET auth/me membership and assigned trainer | 3, 6                                               | [P3-U4](#p3-u4), [P6-A1](#p6-a1)/[A2](#p6-a2)/[U1](#p6-u1)–[U3](#p6-u3)                                                                              | JWT approved / bootstrap and OTP details D05                                   |
 | §6.1 POST auth/fcm-token                                                                                                                                    | 19                                                 | [P19-A1](#p19-a1)/[U1](#p19-u1)/[U3](#p19-u3)                                                                                                        | Planned                                                                        |
 | §6.2 GET occupancy/current and sample fields including last_updated_seconds_ago/cache_ttl_seconds/historical_hourly_peak / GET attendance/qr-code           | 7–8                                                | [P7-A1](#p7-a1), [P8-A1](#p8-a1)/[A2](#p8-a2), [G4](#g4)                                                                                             | Needs envelope decision D26                                                    |
