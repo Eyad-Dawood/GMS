@@ -19,12 +19,10 @@ use App\Models\BillingAccount;
 use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPeriod;
 use App\Models\User;
+use App\Queries\Billing\BillingAccountConsoleQuery;
 use App\Services\Billing\SubscriptionAgreementService;
 use App\Services\Billing\SubscriptionPaymentCorrectionService;
 use App\Services\Billing\SubscriptionPaymentService;
-use App\Services\Billing\SubscriptionQuotaService;
-use App\Services\Billing\SubscriptionSnapshotResolver;
-use App\Settings\BusinessSettings;
 use App\Support\BillingMoney;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,9 +34,7 @@ class BillingAccountController extends Controller
         protected SubscriptionAgreementService $agreementService,
         protected SubscriptionPaymentService $paymentService,
         protected SubscriptionPaymentCorrectionService $correctionService,
-        protected SubscriptionSnapshotResolver $snapshotResolver,
-        protected SubscriptionQuotaService $quotaService,
-        protected BusinessSettings $businessSettings,
+        protected BillingAccountConsoleQuery $consoleQuery,
     ) {}
 
     /**
@@ -46,32 +42,13 @@ class BillingAccountController extends Controller
      */
     public function show(BillingAccount $billingAccount): View
     {
-        $billingAccount->load([
-            'billingContact',
-            'scheduledTierRequestedBy',
-            'gyms.owner',
-            'subscriptionPeriods' => fn ($query) => $query->orderByDesc('sequence_number')->orderByDesc('id'),
-            'subscriptionPayments' => fn ($query) => $query->with(['confirmedBy', 'correction.correctedBy', 'subscriptionPeriod'])->latest('id'),
-            'subscriptionPaymentFailures' => fn ($query) => $query->with(['recordedBy', 'subscriptionPeriod'])->latest('id'),
-            'subscriptionPaymentCorrections' => fn ($query) => $query->with(['correctedBy', 'payment'])->latest('id'),
-            'subscriptionEvents' => fn ($query) => $query->with('actor')->latest('id'),
-            'subscriptionNoticeDeliveries' => fn ($query) => $query->with('recipient')->latest('id'),
-        ]);
-
-        $snapshot = $this->snapshotResolver->resolve($billingAccount);
-
-        $tierEvaluations = [];
-
-        foreach (SubscriptionTier::cases() as $tier) {
-            $tierEvaluations[$tier->value] = $this->quotaService->evaluate($billingAccount, $tier);
-        }
+        $console = $this->consoleQuery->forAccount($billingAccount);
 
         return view('platform.billing.show', [
-            'billingAccount' => $billingAccount,
-            'snapshot' => $snapshot,
-            'tierEvaluations' => $tierEvaluations,
-            'tiers' => SubscriptionTier::cases(),
-            'businessSettings' => $this->businessSettings,
+            'billingAccount' => $console->billingAccount,
+            'snapshot' => $console->snapshot,
+            'tierEvaluations' => $console->tierEvaluations,
+            'tiers' => $console->tiers,
         ]);
     }
 

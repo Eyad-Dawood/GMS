@@ -1,5 +1,6 @@
 <?php
 
+use App\DTOs\Billing\SubscriptionSnapshot;
 use App\Enums\Billing\BillingCurrency;
 use App\Enums\Billing\SubscriptionOperation;
 use App\Enums\Billing\SubscriptionStatus;
@@ -107,6 +108,15 @@ it('enforces subscription access policy across Enterprise siblings, independent 
 
     actingAs($ownerB, 'web')->get(route('owner.gyms.show', $gymA))->assertForbidden();
     actingAs($ownerA, 'web')->get(route('platform.billing-accounts.show', $enterpriseAccount))->assertForbidden();
+
+    actingAs($superAdmin, 'web')
+        ->get(route('platform.billing-accounts.show', $enterpriseAccount))
+        ->assertOk()
+        ->assertSee('ENT-CONFIDENTIAL-REF-01')
+        ->assertViewHas('billingAccount', fn (BillingAccount $account): bool => $account->relationLoaded('gyms') && $account->relationLoaded('subscriptionPayments'))
+        ->assertViewHas('snapshot', fn (mixed $snapshot): bool => $snapshot instanceof SubscriptionSnapshot)
+        ->assertViewHas('tierEvaluations', fn (array $evaluations): bool => count($evaluations) === count(SubscriptionTier::cases()))
+        ->assertViewHas('tiers', SubscriptionTier::cases());
     actingAs($ownerA, 'web')->get(route('platform.billing-settings.edit'))->assertForbidden();
     actingAs($ownerA, 'web')->post(route('platform.billing-accounts.payments.store', $enterpriseAccount), [])->assertForbidden();
     actingAs($ownerA, 'web')->post(route('platform.billing-accounts.trial-tier', $enterpriseAccount), ['tier' => 'starter'])->assertForbidden();

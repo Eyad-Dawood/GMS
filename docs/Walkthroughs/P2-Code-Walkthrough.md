@@ -83,7 +83,7 @@ Records externally verified full-amount EGP payments, separate payment failures,
     - `recordPaymentFailure()`: flags stale declines on settled periods (`ignored_as_stale = true`) and never extends captured grace deadlines.
 4. [SubscriptionPaymentCorrectionService.php](../../app/Services/Billing/SubscriptionPaymentCorrectionService.php):
     - `correctPayment()`: marks the original payment `REVERSED`, creates an audited `SubscriptionPaymentCorrection` (actor, reason, `correction_reference`), reverts the period (`DUE` or `VOIDED`) without restarting grace, and recalculates live access against original deadlines.
-5. [BillingAccountController.php](../../app/Http/Controllers/Web/Platform/BillingAccountController.php) & [platform.php](../../routes/web/platform.php) — `SUPER_ADMIN`-only endpoints with `throttle:sensitive` on all mutations.
+5. [BillingAccountConsoleQuery.php](../../app/Queries/Billing/BillingAccountConsoleQuery.php), [BillingAccountConsoleData.php](../../app/DTOs/Billing/BillingAccountConsoleData.php), [BillingAccountController.php](../../app/Http/Controllers/Web/Platform/BillingAccountController.php) & [platform.php](../../routes/web/platform.php) — read-only billing console query + `SUPER_ADMIN`-only endpoints with `throttle:sensitive` on all mutations.
 
     **Tests:** [ManualPaymentCollectionAndCorrectionTest.php](../../tests/Feature/P2/ManualPaymentCollectionAndCorrectionTest.php)
 
