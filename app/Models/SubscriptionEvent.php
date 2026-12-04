@@ -86,4 +86,39 @@ class SubscriptionEvent extends Model
     {
         return $this->belongsTo(User::class, 'actor_user_id');
     }
+
+    /**
+     * Persist a subscription audit event inside the current transaction.
+     *
+     * @param  array<string, mixed>|null  $metadata
+     */
+    public static function record(
+        BillingAccount $account,
+        SubscriptionEventType $eventType,
+        ?User $actor,
+        CarbonImmutable $effectiveAt,
+        CarbonImmutable $recordedAt,
+        ?int $subscriptionPeriodId = null,
+        ?SubscriptionStatus $fromStatus = null,
+        ?SubscriptionStatus $toStatus = null,
+        ?SubscriptionTier $fromTier = null,
+        ?SubscriptionTier $toTier = null,
+        ?string $reason = null,
+        ?array $metadata = null,
+    ): self {
+        return self::query()->create([
+            'billing_account_id' => $account->id,
+            'subscription_period_id' => $subscriptionPeriodId,
+            'event_type' => $eventType,
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+            'from_tier' => $fromTier,
+            'to_tier' => $toTier,
+            'actor_user_id' => $actor?->id,
+            'effective_at' => $effectiveAt,
+            'recorded_at' => $recordedAt,
+            'reason' => $reason,
+            'metadata' => $metadata,
+        ]);
+    }
 }

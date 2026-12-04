@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Billing\SubscriptionStatus;
 use App\Enums\Billing\SubscriptionTier;
 use App\Models\Concerns\HasPagination;
+use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
 use Database\Factories\BillingAccountFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -149,5 +150,29 @@ class BillingAccount extends Model
     public function subscriptionNoticeDeliveries(): HasMany
     {
         return $this->hasMany(SubscriptionNoticeDelivery::class);
+    }
+
+    /**
+     * Lock the billing account and eager-load the relations required for billing and lifecycle calculations.
+     */
+    public static function lockForUpdateWithBillingRelations(int $accountId): self
+    {
+        return self::query()
+            ->with(['billingContact', 'gyms', 'subscriptionPeriods'])
+            ->whereKey($accountId)
+            ->lockForUpdate()
+            ->firstOrFail();
+    }
+
+    /**
+     * Resolve the configured or negotiated monthly EGP price in piasters for the given tier, or null if unset.
+     */
+    public function agreedPricePiastersFor(SubscriptionTier $tier, ?BusinessSettings $businessSettings = null): ?int
+    {
+        if ($tier === SubscriptionTier::ENTERPRISE) {
+            return $this->negotiated_enterprise_price_piasters;
+        }
+
+        return ($businessSettings ?? app(BusinessSettings::class))->monthlyPricePiastersFor($tier);
     }
 }

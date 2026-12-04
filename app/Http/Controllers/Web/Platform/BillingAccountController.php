@@ -19,7 +19,9 @@ use App\Models\BillingAccount;
 use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPeriod;
 use App\Models\User;
-use App\Services\Billing\SubscriptionBillingService;
+use App\Services\Billing\SubscriptionAgreementService;
+use App\Services\Billing\SubscriptionPaymentCorrectionService;
+use App\Services\Billing\SubscriptionPaymentService;
 use App\Services\Billing\SubscriptionQuotaService;
 use App\Services\Billing\SubscriptionSnapshotResolver;
 use App\Settings\BusinessSettings;
@@ -31,7 +33,9 @@ use Illuminate\View\View;
 class BillingAccountController extends Controller
 {
     public function __construct(
-        protected SubscriptionBillingService $billingService,
+        protected SubscriptionAgreementService $agreementService,
+        protected SubscriptionPaymentService $paymentService,
+        protected SubscriptionPaymentCorrectionService $correctionService,
         protected SubscriptionSnapshotResolver $snapshotResolver,
         protected SubscriptionQuotaService $quotaService,
         protected BusinessSettings $businessSettings,
@@ -82,7 +86,7 @@ class BillingAccountController extends Controller
         $superAdmin = $request->user('web');
         $pricePiasters = BillingMoney::egpToPiasters((string) $request->validated('negotiated_enterprise_price_egp'));
 
-        $this->billingService->updateEnterprisePrice($superAdmin, $billingAccount, $pricePiasters);
+        $this->agreementService->updateEnterprisePrice($superAdmin, $billingAccount, $pricePiasters);
 
         return redirect()
             ->route('platform.billing-accounts.show', $billingAccount)
@@ -100,7 +104,7 @@ class BillingAccountController extends Controller
         $superAdmin = $request->user('web');
         $tier = SubscriptionTier::from((string) $request->validated('tier'));
 
-        $this->billingService->changeTrialTier($superAdmin, $billingAccount, $tier);
+        $this->agreementService->changeTrialTier($superAdmin, $billingAccount, $tier);
 
         return redirect()
             ->route('platform.billing-accounts.show', $billingAccount)
@@ -118,7 +122,7 @@ class BillingAccountController extends Controller
         $superAdmin = $request->user('web');
         $tier = SubscriptionTier::from((string) $request->validated('tier'));
 
-        $this->billingService->scheduleTierChange($superAdmin, $billingAccount, $tier);
+        $this->agreementService->scheduleTierChange($superAdmin, $billingAccount, $tier);
 
         return redirect()
             ->route('platform.billing-accounts.show', $billingAccount)
@@ -133,7 +137,7 @@ class BillingAccountController extends Controller
         /** @var User $superAdmin */
         $superAdmin = $request->user('web');
 
-        $this->billingService->cancelScheduledTierChange($superAdmin, $billingAccount);
+        $this->agreementService->cancelScheduledTierChange($superAdmin, $billingAccount);
 
         return redirect()
             ->route('platform.billing-accounts.show', $billingAccount)
@@ -149,7 +153,7 @@ class BillingAccountController extends Controller
     ): RedirectResponse {
         /** @var User $superAdmin */
         $superAdmin = $request->user('web');
-        $result = $this->billingService->confirmManualPayment(
+        $result = $this->paymentService->confirmManualPayment(
             $superAdmin,
             $billingAccount,
             ConfirmManualPaymentData::fromArray($request->validated()),
@@ -173,7 +177,7 @@ class BillingAccountController extends Controller
     ): RedirectResponse {
         /** @var User $superAdmin */
         $superAdmin = $request->user('web');
-        $failure = $this->billingService->recordPaymentFailure(
+        $failure = $this->paymentService->recordPaymentFailure(
             $superAdmin,
             $billingAccount,
             RecordPaymentFailureData::fromArray($request->validated()),
@@ -198,7 +202,7 @@ class BillingAccountController extends Controller
     ): RedirectResponse {
         /** @var User $superAdmin */
         $superAdmin = $request->user('web');
-        $result = $this->billingService->correctPayment(
+        $result = $this->correctionService->correctPayment(
             $superAdmin,
             $billingAccount,
             $payment,
@@ -224,7 +228,7 @@ class BillingAccountController extends Controller
     ): RedirectResponse {
         /** @var User $superAdmin */
         $superAdmin = $request->user('web');
-        $this->billingService->revisePeriodAgreement(
+        $this->agreementService->revisePeriodAgreement(
             $superAdmin,
             $billingAccount,
             $period,

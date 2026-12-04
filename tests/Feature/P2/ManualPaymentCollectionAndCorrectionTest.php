@@ -10,7 +10,7 @@ use App\Models\BillingAccount;
 use App\Models\Gym;
 use App\Models\SubscriptionPayment;
 use App\Models\User;
-use App\Services\Billing\SubscriptionBillingService;
+use App\Services\Billing\SubscriptionPaymentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -136,7 +136,7 @@ it('ignores stale declines after settlement and supports audited, idempotent pay
     travelTo(CarbonImmutable::parse('2027-01-16 10:00:00', 'UTC'));
 
     $superAdmin = User::factory()->superAdmin()->create();
-    $billingService = app(SubscriptionBillingService::class);
+    $paymentService = app(SubscriptionPaymentService::class);
 
     $account = BillingAccount::factory()->tier(SubscriptionTier::STARTER)->create([
         'trial_starts_at' => CarbonImmutable::parse('2027-01-01 10:00:00', 'UTC'),
@@ -147,7 +147,7 @@ it('ignores stale declines after settlement and supports audited, idempotent pay
     $account->update(['billing_contact_user_id' => $owner->id]);
 
     // Confirm payment #1 (2027-01-16 -> 2027-02-16)
-    $firstResult = $billingService->confirmManualPayment(
+    $firstResult = $paymentService->confirmManualPayment(
         $superAdmin,
         $account,
         ConfirmManualPaymentData::fromArray([
@@ -174,7 +174,7 @@ it('ignores stale declines after settlement and supports audited, idempotent pay
 
     // Move to Feb 17 (grace), settle renewal (2027-02-16 -> 2027-03-16), then move to Feb 25 (past original Feb 19 grace!)
     travelTo(CarbonImmutable::parse('2027-02-17 10:00:00', 'UTC'));
-    $renewalResult = $billingService->confirmManualPayment(
+    $renewalResult = $paymentService->confirmManualPayment(
         $superAdmin,
         $account->fresh(),
         ConfirmManualPaymentData::fromArray([

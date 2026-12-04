@@ -11,8 +11,8 @@ use App\Models\Gym;
 use App\Models\User;
 use App\Notifications\Billing\SubscriptionLifecycleNotification;
 use App\Services\Billing\SubscriptionAccessPolicy;
-use App\Services\Billing\SubscriptionBillingService;
 use App\Services\Billing\SubscriptionLifecycleService;
+use App\Services\Billing\SubscriptionPaymentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\SendQueuedNotifications;
@@ -120,7 +120,7 @@ it('dispatches zero notifications when a billing sync or payment transaction rol
     $account->update(['billing_contact_user_id' => $owner->id]);
 
     $lifecycle = app(SubscriptionLifecycleService::class);
-    $billingService = app(SubscriptionBillingService::class);
+    $paymentService = app(SubscriptionPaymentService::class);
     $superAdmin = User::factory()->superAdmin()->create();
 
     // Real database queue respects DB::afterCommit() savepoint rollback inside transactions
@@ -156,7 +156,7 @@ it('dispatches zero notifications when a billing sync or payment transaction rol
     $accountTwo->update(['billing_contact_user_id' => $ownerTwo->id]);
 
     travelTo(CarbonImmutable::parse('2027-01-10 10:00:00', 'UTC'));
-    $billingService->confirmManualPayment(
+    $paymentService->confirmManualPayment(
         $superAdmin,
         $accountTwo,
         ConfirmManualPaymentData::fromArray([

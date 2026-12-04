@@ -60,11 +60,11 @@ Enforces location, trainer, and active-member caps across trial changes, schedul
 **Reading path (in execution order):**
 
 1. [SubscriptionQuotaService.php](../../app/Services/Billing/SubscriptionQuotaService.php) & [TierQuotaEvaluation.php](../../app/DTOs/Billing/TierQuotaEvaluation.php) — evaluates `locationCount()` across `BillingAccount::gyms()` alongside extension points `activeTrainerCount()` (P4) and `activeMemberCount()` (P5/P6), throwing localized `ValidationException` messages per blocking limit.
-2. [SubscriptionBillingService.php](../../app/Services/Billing/SubscriptionBillingService.php):
+2. [SubscriptionAgreementService.php](../../app/Services/Billing/SubscriptionAgreementService.php):
     - `updateEnterprisePrice()`: sets negotiated Enterprise monthly price for future uncommitted periods.
     - `changeTrialTier()`: switches unpaid trial tier while preserving exact `trial_starts_at`/`trial_ends_at`, refusing once a prepaid term is confirmed (`409`).
     - `scheduleTierChange()` / `cancelScheduledTierChange()`: queues non-prorated renewal tier switches after validating target quotas and pricing.
-    - `revisePeriodAgreement()`: supersedes a `DUE` period (for explicit resolution of invalidated downgrades while preserving grace deadlines) or an unstarted prepaid trial `PAID` period (requiring matching payment evidence).
+    - `revisePeriodAgreement()`: supersedes a `DUE` period (via `resolveDuePeriodAgreement()` for explicit resolution of invalidated downgrades while preserving grace deadlines) or an unstarted prepaid trial `PAID` period (via `revisePrepaidTrialAgreement()` requiring matching payment evidence).
 
     **Tests:** [SubscriptionTierAndQuotaTest.php](../../tests/Feature/P2/SubscriptionTierAndQuotaTest.php)
 
@@ -78,11 +78,12 @@ Records externally verified full-amount EGP payments, separate payment failures,
 
 1. [NormalizesExternalReference.php](../../app/Traits/Normalizations/NormalizesExternalReference.php) — trims and uppercases references in FormRequests and model mutators (`SubscriptionPayment`, `SubscriptionPaymentFailure`, `SubscriptionPaymentCorrection`).
 2. Billing DTOs under `app/DTOs/Billing/`: [ConfirmManualPaymentData.php](../../app/DTOs/Billing/ConfirmManualPaymentData.php), [RecordPaymentFailureData.php](../../app/DTOs/Billing/RecordPaymentFailureData.php), [CorrectManualPaymentData.php](../../app/DTOs/Billing/CorrectManualPaymentData.php), [RevisePeriodAgreementData.php](../../app/DTOs/Billing/RevisePeriodAgreementData.php), [PaymentConfirmationResult.php](../../app/DTOs/Billing/PaymentConfirmationResult.php), [PaymentCorrectionResult.php](../../app/DTOs/Billing/PaymentCorrectionResult.php).
-3. [SubscriptionBillingService.php](../../app/Services/Billing/SubscriptionBillingService.php):
-    - `confirmManualPayment()`: locks account and external reference, handles idempotent replay vs `409` conflict, selects period from `paid_at` (early trial, post-trial, in-term renewal, or fresh post-suspension anchor), validates quotas and exact EGP amount, commits payment/period/anchor atomically, and queues `SUBSCRIPTION_RESTORED` if live access reopened.
+3. [SubscriptionPaymentService.php](../../app/Services/Billing/SubscriptionPaymentService.php):
+    - `confirmManualPayment()`: locks account and external reference, handles idempotent replay vs `409` conflict, selects or materializes period from `paid_at` (early trial, post-trial, in-term renewal, or fresh post-suspension anchor), validates quotas and exact EGP amount, commits payment/period/anchor atomically, and queues `SUBSCRIPTION_RESTORED` if live access reopened.
     - `recordPaymentFailure()`: flags stale declines on settled periods (`ignored_as_stale = true`) and never extends captured grace deadlines.
+4. [SubscriptionPaymentCorrectionService.php](../../app/Services/Billing/SubscriptionPaymentCorrectionService.php):
     - `correctPayment()`: marks the original payment `REVERSED`, creates an audited `SubscriptionPaymentCorrection` (actor, reason, `correction_reference`), reverts the period (`DUE` or `VOIDED`) without restarting grace, and recalculates live access against original deadlines.
-4. [BillingAccountController.php](../../app/Http/Controllers/Web/Platform/BillingAccountController.php) & [platform.php](../../routes/web/platform.php) — `SUPER_ADMIN`-only endpoints with `throttle:sensitive` on all mutations.
+5. [BillingAccountController.php](../../app/Http/Controllers/Web/Platform/BillingAccountController.php) & [platform.php](../../routes/web/platform.php) — `SUPER_ADMIN`-only endpoints with `throttle:sensitive` on all mutations.
 
     **Tests:** [ManualPaymentCollectionAndCorrectionTest.php](../../tests/Feature/P2/ManualPaymentCollectionAndCorrectionTest.php)
 

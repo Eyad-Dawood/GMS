@@ -2,6 +2,9 @@
 
 namespace App\Enums\Auth;
 
+use App\Enums\Http\HttpStatus;
+use App\Exceptions\BusinessException;
+use App\Models\User;
 use InvalidArgumentException;
 
 enum UserRole: string
@@ -54,5 +57,17 @@ enum UserRole: string
     public static function middleware(self ...$roles): string
     {
         return 'role:'.self::join(...$roles);
+    }
+
+    /**
+     * Assert that the user holds one of the required roles, throwing a localized 403 BusinessException otherwise.
+     *
+     * @throws BusinessException
+     */
+    public static function assertMatches(User $user, self ...$roles): void
+    {
+        if (! in_array($user->role, $roles, true)) {
+            throw new BusinessException(__('auth.unauthorized_access'), HttpStatus::FORBIDDEN);
+        }
     }
 }

@@ -83,11 +83,7 @@ class SubscriptionLifecycleService
      */
     protected function lockAccountForSync(int $accountId): BillingAccount
     {
-        return BillingAccount::query()
-            ->with(['billingContact', 'gyms', 'subscriptionPeriods'])
-            ->whereKey($accountId)
-            ->lockForUpdate()
-            ->firstOrFail();
+        return BillingAccount::lockForUpdateWithBillingRelations($accountId);
     }
 
     /**
@@ -300,18 +296,18 @@ class SubscriptionLifecycleService
             return 0;
         }
 
-        SubscriptionEvent::query()->create([
-            'billing_account_id' => $account->id,
-            'subscription_period_id' => $periodId,
-            'event_type' => $eventType,
-            'from_status' => $fromStatus,
-            'to_status' => $toStatus,
-            'from_tier' => $fromTier,
-            'to_tier' => $toTier,
-            'actor_user_id' => null,
-            'effective_at' => $effectiveAt,
-            'recorded_at' => $recordedAt,
-        ]);
+        SubscriptionEvent::record(
+            account: $account,
+            eventType: $eventType,
+            actor: null,
+            effectiveAt: $effectiveAt,
+            recordedAt: $recordedAt,
+            subscriptionPeriodId: $periodId,
+            fromStatus: $fromStatus,
+            toStatus: $toStatus,
+            fromTier: $fromTier,
+            toTier: $toTier,
+        );
 
         return 1;
     }
@@ -362,10 +358,7 @@ class SubscriptionLifecycleService
         SubscriptionTier $tier,
         SubscriptionPeriod $latestPaid,
     ): int {
-        if ($tier === SubscriptionTier::ENTERPRISE) {
-            return $account->negotiated_enterprise_price_piasters ?? $latestPaid->agreed_amount_piasters;
-        }
-
-        return (int) $this->businessSettings->monthlyPricePiastersFor($tier);
+        return $account->agreedPricePiastersFor($tier, $this->businessSettings)
+            ?? $latestPaid->agreed_amount_piasters;
     }
 }
