@@ -5,7 +5,7 @@ namespace App\Models;
 use App\Enums\Auth\UserRole;
 use App\Enums\Billing\SubscriptionTier;
 use App\Models\Concerns\HasPagination;
-use App\Services\Billing\SubscriptionLifecycleService;
+use App\Services\Billing\SubscriptionSnapshotResolver;
 use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
 use Database\Factories\GymFactory;
@@ -93,8 +93,8 @@ class Gym extends Model
      */
     public function subscriptionTier(): SubscriptionTier
     {
-        return app(SubscriptionLifecycleService::class)
-            ->snapshot($this->billingAccount)
+        return app(SubscriptionSnapshotResolver::class)
+            ->resolve($this->billingAccount)
             ->effectiveTier;
     }
 

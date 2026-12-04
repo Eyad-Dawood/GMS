@@ -20,8 +20,8 @@ use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPeriod;
 use App\Models\User;
 use App\Services\Billing\SubscriptionBillingService;
-use App\Services\Billing\SubscriptionLifecycleService;
 use App\Services\Billing\SubscriptionQuotaService;
+use App\Services\Billing\SubscriptionSnapshotResolver;
 use App\Settings\BusinessSettings;
 use App\Support\BillingMoney;
 use Illuminate\Http\RedirectResponse;
@@ -32,7 +32,7 @@ class BillingAccountController extends Controller
 {
     public function __construct(
         protected SubscriptionBillingService $billingService,
-        protected SubscriptionLifecycleService $lifecycleService,
+        protected SubscriptionSnapshotResolver $snapshotResolver,
         protected SubscriptionQuotaService $quotaService,
         protected BusinessSettings $businessSettings,
     ) {}
@@ -54,7 +54,7 @@ class BillingAccountController extends Controller
             'subscriptionNoticeDeliveries' => fn ($query) => $query->with('recipient')->latest('id'),
         ]);
 
-        $snapshot = $this->lifecycleService->snapshot($billingAccount);
+        $snapshot = $this->snapshotResolver->resolve($billingAccount);
 
         $tierEvaluations = [];
 

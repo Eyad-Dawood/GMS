@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Web\Owner;
 
 use App\Http\Controllers\Controller;
 use App\Models\Gym;
-use App\Services\Billing\SubscriptionLifecycleService;
+use App\Services\Billing\SubscriptionSnapshotResolver;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,7 +14,7 @@ class GymDashboardController extends Controller
 {
     public function __construct(
         protected TenantContext $tenantContext,
-        protected SubscriptionLifecycleService $lifecycleService,
+        protected SubscriptionSnapshotResolver $snapshotResolver,
     ) {}
 
     /**
@@ -33,7 +33,7 @@ class GymDashboardController extends Controller
         $this->tenantContext->assertUserCanAccessGym($request->user('web'), $gym);
 
         $gym->load('billingAccount.subscriptionPeriods');
-        $snapshot = $this->lifecycleService->snapshot($gym->billingAccount);
+        $snapshot = $this->snapshotResolver->resolve($gym->billingAccount);
 
         return view('owner.gyms.show', [
             'gym' => $gym,

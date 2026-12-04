@@ -9,6 +9,7 @@ use App\Models\Gym;
 use App\Models\SubscriptionPeriod;
 use App\Models\User;
 use App\Services\Billing\SubscriptionLifecycleService;
+use App\Services\Billing\SubscriptionSnapshotResolver;
 use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -103,6 +104,7 @@ it('schedules paid tier changes for renewal, keeps previous tier during grace, a
 
     $superAdmin = User::factory()->superAdmin()->create();
     $lifecycle = app(SubscriptionLifecycleService::class);
+    $snapshots = app(SubscriptionSnapshotResolver::class);
 
     $account = BillingAccount::factory()->tier(SubscriptionTier::ENTERPRISE)->create();
     $gymA = Gym::factory()->for($account)->create(['timezone' => 'UTC']);
@@ -144,7 +146,7 @@ it('schedules paid tier changes for renewal, keeps previous tier during grace, a
         ])
         ->assertRedirect();
 
-    expect($lifecycle->snapshot($account->fresh())->effectiveTier)->toBe(SubscriptionTier::ENTERPRISE)
+    expect($snapshots->resolve($account->fresh())->effectiveTier)->toBe(SubscriptionTier::ENTERPRISE)
         ->and($account->fresh()->scheduled_tier)->toBe(SubscriptionTier::STARTER);
 
     // Add a 2nd Enterprise sibling gym before renewal -> scheduled Starter downgrade is now over location cap (2 > 1)
@@ -153,7 +155,7 @@ it('schedules paid tier changes for renewal, keeps previous tier during grace, a
     // At Feb 16 (unpaid grace): previous tier Enterprise remains active and operations stay open
     travelTo(CarbonImmutable::parse('2027-02-16 10:00:00', 'UTC'));
     $lifecycle->syncAccount($account->fresh());
-    $graceSnapshot = $lifecycle->snapshot($account->fresh());
+    $graceSnapshot = $snapshots->resolve($account->fresh());
 
     expect($graceSnapshot->status)->toBe(SubscriptionStatus::GRACE)
         ->and($graceSnapshot->effectiveTier)->toBe(SubscriptionTier::ENTERPRISE);
@@ -204,7 +206,7 @@ it('schedules paid tier changes for renewal, keeps previous tier during grace, a
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
-    $settled = $lifecycle->snapshot($account->fresh());
+    $settled = $snapshots->resolve($account->fresh());
     expect($settled->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and($settled->effectiveTier)->toBe(SubscriptionTier::ENTERPRISE);
 

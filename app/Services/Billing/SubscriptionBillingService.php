@@ -37,6 +37,8 @@ class SubscriptionBillingService
         protected BusinessSettings $businessSettings,
         protected SubscriptionCalendarService $calendarService,
         protected SubscriptionQuotaService $quotaService,
+        protected SubscriptionSnapshotResolver $snapshotResolver,
+        protected SubscriptionNoticeDispatcher $noticeDispatcher,
         protected SubscriptionLifecycleService $lifecycleService,
     ) {}
 
@@ -88,7 +90,7 @@ class SubscriptionBillingService
 
         return DB::transaction(function () use ($superAdmin, $account, $targetTier, $now): BillingAccount {
             $locked = $this->lockBillingAccount($account->id);
-            $snapshot = $this->lifecycleService->snapshot($locked, $now);
+            $snapshot = $this->snapshotResolver->resolve($locked, $now);
 
             if ($snapshot->status !== SubscriptionStatus::TRIALING) {
                 throw new BusinessException(__('billing.trial_tier_change_unavailable'), HttpStatus::CONFLICT);
@@ -136,7 +138,7 @@ class SubscriptionBillingService
 
         return DB::transaction(function () use ($superAdmin, $account, $targetTier, $now): BillingAccount {
             $locked = $this->lockBillingAccount($account->id);
-            $snapshot = $this->lifecycleService->snapshot($locked, $now);
+            $snapshot = $this->snapshotResolver->resolve($locked, $now);
 
             $hasPaidHistory = $locked->subscriptionPeriods
                 ->where('status', SubscriptionPeriodStatus::PAID)
@@ -196,7 +198,7 @@ class SubscriptionBillingService
                 return $locked;
             }
 
-            $snapshot = $this->lifecycleService->snapshot($locked, $now);
+            $snapshot = $this->snapshotResolver->resolve($locked, $now);
 
             $locked->update([
                 'scheduled_tier' => null,
@@ -255,7 +257,7 @@ class SubscriptionBillingService
                 return $this->handleExistingPaymentReference($locked, $existingPayment, $data, $now);
             }
 
-            $snapshotBefore = $this->lifecycleService->snapshot($locked, $now);
+            $snapshotBefore = $this->snapshotResolver->resolve($locked, $now);
             $wasRestricted = $snapshotBefore->status === SubscriptionStatus::RESTRICTED;
 
             [$targetPeriod, $anchorDay, $anchorTime] = $this->resolveOrMaterializeTargetPeriod(
@@ -304,7 +306,7 @@ class SubscriptionBillingService
             ]);
 
             $locked->unsetRelation('subscriptionPeriods');
-            $snapshotAfter = $this->lifecycleService->snapshot($locked, $now);
+            $snapshotAfter = $this->snapshotResolver->resolve($locked, $now);
 
             $accountUpdate = [
                 'billing_anchor_day' => $anchorDay,
@@ -357,7 +359,7 @@ class SubscriptionBillingService
                     metadata: ['external_reference' => $payment->external_reference],
                 );
 
-                $this->lifecycleService->queueNoticeIfNotSent(
+                $this->noticeDispatcher->queueNoticeIfNotSent(
                     account: $locked,
                     noticeType: SubscriptionNoticeType::SUBSCRIPTION_RESTORED,
                     deduplicationKey: "subscription_restored:account:{$locked->id}:payment:{$payment->id}",
@@ -414,7 +416,7 @@ class SubscriptionBillingService
                     ->first();
             }
 
-            $snapshot = $this->lifecycleService->snapshot($locked, $now);
+            $snapshot = $this->snapshotResolver->resolve($locked, $now);
 
             $isStale = $period !== null
                 && $period->status === SubscriptionPeriodStatus::PAID
@@ -501,7 +503,7 @@ class SubscriptionBillingService
             if ($existingByReference !== null) {
                 if ((int) $existingByReference->subscription_payment_id === (int) $lockedPayment->id) {
                     $locked->unsetRelation('subscriptionPeriods');
-                    $snapshot = $this->lifecycleService->snapshot($locked, $now);
+                    $snapshot = $this->snapshotResolver->resolve($locked, $now);
 
                     return new PaymentCorrectionResult(
                         correction: $existingByReference,
@@ -535,7 +537,7 @@ class SubscriptionBillingService
                 throw new BusinessException(__('billing.reverse_latest_payment_first'), HttpStatus::CONFLICT);
             }
 
-            $snapshotBefore = $this->lifecycleService->snapshot($locked, $now);
+            $snapshotBefore = $this->snapshotResolver->resolve($locked, $now);
 
             $lockedPayment->update([
                 'status' => SubscriptionPaymentStatus::REVERSED,
@@ -578,7 +580,7 @@ class SubscriptionBillingService
             }
 
             $locked->unsetRelation('subscriptionPeriods');
-            $snapshotAfter = $this->lifecycleService->snapshot($locked, $now);
+            $snapshotAfter = $this->snapshotResolver->resolve($locked, $now);
 
             $anchor = $previousPaid !== null
                 ? $this->calendarService->extractAnchor($previousPaid->starts_at->utc())
@@ -698,7 +700,7 @@ class SubscriptionBillingService
                     'updated_at' => $now,
                 ]);
 
-                $snapshot = $this->lifecycleService->snapshot($locked, $now);
+                $snapshot = $this->snapshotResolver->resolve($locked, $now);
 
                 $this->recordEvent(
                     account: $locked,
@@ -844,7 +846,7 @@ class SubscriptionBillingService
         }
 
         $period = SubscriptionPeriod::query()->findOrFail($existing->subscription_period_id);
-        $snapshot = $this->lifecycleService->snapshot($locked, $now);
+        $snapshot = $this->snapshotResolver->resolve($locked, $now);
 
         return new PaymentConfirmationResult(
             payment: $existing,

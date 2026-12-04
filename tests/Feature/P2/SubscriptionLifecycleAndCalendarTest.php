@@ -9,6 +9,7 @@ use App\Models\Gym;
 use App\Models\User;
 use App\Services\Billing\SubscriptionCalendarService;
 use App\Services\Billing\SubscriptionLifecycleService;
+use App\Services\Billing\SubscriptionSnapshotResolver;
 use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -32,7 +33,7 @@ it('fixes BillingAccountFactory mutable timestamp bug and preserves exact 336-ho
 
 it('preserves full trial on early payment, restricts unpaid trial immediately, and starts late first payment at payment time', function (): void {
     $superAdmin = User::factory()->superAdmin()->create();
-    $lifecycle = app(SubscriptionLifecycleService::class);
+    $snapshots = app(SubscriptionSnapshotResolver::class);
 
     // Case 1: Early first payment during trial preserves entire 336-hour trial
     $start = CarbonImmutable::parse('2027-01-01 10:00:00', 'UTC');
@@ -54,7 +55,7 @@ it('preserves full trial on early payment, restricts unpaid trial immediately, a
         ])
         ->assertRedirect(route('platform.billing-accounts.show', $earlyAccount));
 
-    $duringTrial = $lifecycle->snapshot($earlyAccount->fresh());
+    $duringTrial = $snapshots->resolve($earlyAccount->fresh());
     expect($duringTrial->status)->toBe(SubscriptionStatus::TRIALING)
         ->and($duringTrial->prepaidPeriod)->not->toBeNull()
         ->and($duringTrial->prepaidPeriod->starts_at->utc()->toDateTimeString())->toBe('2027-01-15 10:00:00')
@@ -62,10 +63,10 @@ it('preserves full trial on early payment, restricts unpaid trial immediately, a
 
     // Still trialing right before trial expiry; active right at trial expiry
     travelTo(CarbonImmutable::parse('2027-01-15 09:59:59', 'UTC'));
-    expect($lifecycle->snapshot($earlyAccount->fresh())->status)->toBe(SubscriptionStatus::TRIALING);
+    expect($snapshots->resolve($earlyAccount->fresh())->status)->toBe(SubscriptionStatus::TRIALING);
 
     travelTo(CarbonImmutable::parse('2027-01-15 10:00:00', 'UTC'));
-    $afterTrial = $lifecycle->snapshot($earlyAccount->fresh());
+    $afterTrial = $snapshots->resolve($earlyAccount->fresh());
     expect($afterTrial->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and($afterTrial->currentPeriodEndsAtUtc?->toDateTimeString())->toBe('2027-02-15 10:00:00');
 
@@ -77,7 +78,7 @@ it('preserves full trial on early payment, restricts unpaid trial immediately, a
     $lateAccount->update(['billing_contact_user_id' => $lateOwner->id]);
 
     travelTo(CarbonImmutable::parse('2027-01-15 10:00:00', 'UTC'));
-    $expiredTrialSnapshot = $lifecycle->snapshot($lateAccount->fresh());
+    $expiredTrialSnapshot = $snapshots->resolve($lateAccount->fresh());
     expect($expiredTrialSnapshot->status)->toBe(SubscriptionStatus::RESTRICTED)
         ->and($expiredTrialSnapshot->graceEndsAtUtc)->toBeNull()
         ->and($expiredTrialSnapshot->restrictedSinceUtc?->toDateTimeString())->toBe('2027-01-15 10:00:00');
@@ -92,7 +93,7 @@ it('preserves full trial on early payment, restricts unpaid trial immediately, a
         ])
         ->assertRedirect(route('platform.billing-accounts.show', $lateAccount));
 
-    $restored = $lifecycle->snapshot($lateAccount->fresh());
+    $restored = $snapshots->resolve($lateAccount->fresh());
     expect($restored->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and($restored->currentPeriodStartsAtUtc?->toDateTimeString())->toBe('2027-01-20 15:30:00')
         ->and($restored->currentPeriodEndsAtUtc?->toDateTimeString())->toBe('2027-02-20 15:30:00');
@@ -101,6 +102,7 @@ it('preserves full trial on early payment, restricts unpaid trial immediately, a
 it('exercises the Jan 31 2027 anchor fixture, grace snapshot immutability, delayed confirmation of elapsed purchase, and leap-year clamping', function (): void {
     $superAdmin = User::factory()->superAdmin()->create();
     $lifecycle = app(SubscriptionLifecycleService::class);
+    $snapshots = app(SubscriptionSnapshotResolver::class);
     $calendar = app(SubscriptionCalendarService::class);
 
     // Leap-year clamping verification (2028-01-31 -> 2028-02-29 -> 2028-03-31 -> 2028-04-30 -> 2028-05-31)
@@ -135,7 +137,7 @@ it('exercises the Jan 31 2027 anchor fixture, grace snapshot immutability, delay
         ])
         ->assertRedirect();
 
-    $activeJan31 = $lifecycle->snapshot($account->fresh());
+    $activeJan31 = $snapshots->resolve($account->fresh());
     expect($activeJan31->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and($activeJan31->currentPeriodEndsAtUtc?->toDateTimeString())->toBe('2027-02-28 10:00:00')
         ->and($gym->formatLocalDeadline($activeJan31->currentPeriodEndsAtUtc)?->format('Y-m-d H:i:s T'))
@@ -145,7 +147,7 @@ it('exercises the Jan 31 2027 anchor fixture, grace snapshot immutability, delay
     travelTo(CarbonImmutable::parse('2027-02-28 10:00:00', 'UTC'));
     $lifecycle->syncAccount($account->fresh());
 
-    $inGrace = $lifecycle->snapshot($account->fresh());
+    $inGrace = $snapshots->resolve($account->fresh());
     expect($inGrace->status)->toBe(SubscriptionStatus::GRACE)
         ->and($inGrace->graceEndsAtUtc?->toDateTimeString())->toBe('2027-03-03 10:00:00');
 
@@ -163,12 +165,12 @@ it('exercises the Jan 31 2027 anchor fixture, grace snapshot immutability, delay
         ->assertRedirect();
 
     travelTo(CarbonImmutable::parse('2027-03-03 09:59:59', 'UTC'));
-    expect($lifecycle->snapshot($account->fresh())->status)->toBe(SubscriptionStatus::GRACE)
-        ->and($lifecycle->snapshot($account->fresh())->graceEndsAtUtc?->toDateTimeString())->toBe('2027-03-03 10:00:00');
+    expect($snapshots->resolve($account->fresh())->status)->toBe(SubscriptionStatus::GRACE)
+        ->and($snapshots->resolve($account->fresh())->graceEndsAtUtc?->toDateTimeString())->toBe('2027-03-03 10:00:00');
 
     travelTo(CarbonImmutable::parse('2027-03-03 10:00:00', 'UTC'));
-    expect($lifecycle->snapshot($account->fresh())->status)->toBe(SubscriptionStatus::RESTRICTED)
-        ->and($lifecycle->snapshot($account->fresh())->restrictedSinceUtc?->toDateTimeString())->toBe('2027-03-03 10:00:00');
+    expect($snapshots->resolve($account->fresh())->status)->toBe(SubscriptionStatus::RESTRICTED)
+        ->and($snapshots->resolve($account->fresh())->restrictedSinceUtc?->toDateTimeString())->toBe('2027-03-03 10:00:00');
 
     // Restore default 72h setting
     $settings->subscription_grace_duration_hours = 72;
@@ -185,7 +187,7 @@ it('exercises the Jan 31 2027 anchor fixture, grace snapshot immutability, delay
         'paid_at' => '2027-03-10 10:00:00',
     ])->assertRedirect();
 
-    $mar10Snapshot = $lifecycle->snapshot($account->fresh());
+    $mar10Snapshot = $snapshots->resolve($account->fresh());
     expect($mar10Snapshot->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and($mar10Snapshot->currentPeriodStartsAtUtc?->toDateTimeString())->toBe('2027-02-28 10:00:00')
         ->and($mar10Snapshot->currentPeriodEndsAtUtc?->toDateTimeString())->toBe('2027-03-31 10:00:00')
@@ -219,7 +221,7 @@ it('exercises the Jan 31 2027 anchor fixture, grace snapshot immutability, delay
         'paid_at' => '2027-04-02 10:00:00',
     ])->assertRedirect();
 
-    $apr2Snapshot = $lifecycle->snapshot($apr2Account->fresh());
+    $apr2Snapshot = $snapshots->resolve($apr2Account->fresh());
     expect($apr2Snapshot->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and($apr2Snapshot->currentPeriodStartsAtUtc?->toDateTimeString())->toBe('2027-04-02 10:00:00')
         ->and($apr2Snapshot->currentPeriodEndsAtUtc?->toDateTimeString())->toBe('2027-05-02 10:00:00')
@@ -251,7 +253,7 @@ it('exercises the Jan 31 2027 anchor fixture, grace snapshot immutability, delay
         'paid_at' => '2027-03-10 10:00:00',
     ])->assertRedirect();
 
-    $elapsedSnapshot = $lifecycle->snapshot($elapsedAccount->fresh());
+    $elapsedSnapshot = $snapshots->resolve($elapsedAccount->fresh());
     expect($elapsedSnapshot->status)->toBe(SubscriptionStatus::RESTRICTED)
         ->and($elapsedAccount->subscriptionPeriods()->where('status', SubscriptionPeriodStatus::PAID)->count())->toBe(2);
 });

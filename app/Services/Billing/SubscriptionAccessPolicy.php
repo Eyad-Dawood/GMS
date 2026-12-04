@@ -14,7 +14,7 @@ use Carbon\CarbonImmutable;
 class SubscriptionAccessPolicy
 {
     public function __construct(
-        protected SubscriptionLifecycleService $lifecycleService,
+        protected SubscriptionSnapshotResolver $snapshotResolver,
         protected TenantContext $tenantContext,
     ) {}
 
@@ -27,7 +27,7 @@ class SubscriptionAccessPolicy
             ? $subject->billingAccount()->with('subscriptionPeriods')->firstOrFail()
             : $subject;
 
-        return $this->lifecycleService->snapshot($account, $at);
+        return $this->snapshotResolver->resolve($account, $at);
     }
 
     /**

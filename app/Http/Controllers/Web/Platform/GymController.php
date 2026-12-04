@@ -5,12 +5,12 @@ namespace App\Http\Controllers\Web\Platform;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\Platform\ListGymsRequest;
 use App\Models\Gym;
-use App\Services\Billing\SubscriptionLifecycleService;
+use App\Services\Billing\SubscriptionSnapshotResolver;
 use Illuminate\View\View;
 
 class GymController extends Controller
 {
-    public function __construct(protected SubscriptionLifecycleService $lifecycleService) {}
+    public function __construct(protected SubscriptionSnapshotResolver $snapshotResolver) {}
 
     /**
      * Display the platform gym directory (SaaS metadata only; never private gym operations).
@@ -32,7 +32,7 @@ class GymController extends Controller
             $account = $gym->billingAccount;
 
             if (! isset($snapshots[$account->id])) {
-                $snapshots[$account->id] = $this->lifecycleService->snapshot($account);
+                $snapshots[$account->id] = $this->snapshotResolver->resolve($account);
             }
         }
 
