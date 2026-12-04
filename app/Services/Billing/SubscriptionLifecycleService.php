@@ -669,110 +669,161 @@ class SubscriptionLifecycleService
         SubscriptionSnapshot $snapshot,
         CarbonImmutable $now,
     ): int {
-        $queued = 0;
+        return match ($snapshot->status) {
+            SubscriptionStatus::TRIALING => $this->dispatchTrialExpiryReminder($account, $snapshot, $now),
+            SubscriptionStatus::ACTIVE => $this->dispatchPaidExpiryReminder($account, $snapshot, $now),
+            SubscriptionStatus::GRACE => $this->dispatchGraceNotice($account, $snapshot, $now),
+            SubscriptionStatus::RESTRICTED => $this->dispatchRestrictionNotice($account, $snapshot, $now),
+        };
+    }
 
-        if ($snapshot->status === SubscriptionStatus::TRIALING && $snapshot->prepaidPeriod === null) {
-            $trialEnds = $snapshot->trialEndsAtUtc;
-            $threeDaysBefore = $trialEnds->subHours(SubscriptionNoticeType::TRIAL_EXPIRING_3D->offsetHours());
-            $oneDayBefore = $trialEnds->subHours(SubscriptionNoticeType::TRIAL_EXPIRING_1D->offsetHours());
-
-            if ($now->gte($threeDaysBefore) && $now->lt($oneDayBefore)) {
-                $queued += (int) $this->queueNoticeIfNotSent(
-                    account: $account,
-                    noticeType: SubscriptionNoticeType::TRIAL_EXPIRING_3D,
-                    deduplicationKey: "trial_expiring_3d:account:{$account->id}:trial:{$trialEnds->timestamp}",
-                    effectiveAtUtc: $threeDaysBefore,
-                    tier: $snapshot->effectiveTier,
-                    deadlineUtc: $trialEnds,
-                    queuedAtUtc: $now,
-                );
-            } elseif ($now->gte($oneDayBefore) && $now->lt($trialEnds)) {
-                $queued += (int) $this->queueNoticeIfNotSent(
-                    account: $account,
-                    noticeType: SubscriptionNoticeType::TRIAL_EXPIRING_1D,
-                    deduplicationKey: "trial_expiring_1d:account:{$account->id}:trial:{$trialEnds->timestamp}",
-                    effectiveAtUtc: $oneDayBefore,
-                    tier: $snapshot->effectiveTier,
-                    deadlineUtc: $trialEnds,
-                    queuedAtUtc: $now,
-                );
-            }
+    /**
+     * Dispatch 3-day or 1-day trial expiration reminders when the trial is not already paid ahead.
+     */
+    protected function dispatchTrialExpiryReminder(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        CarbonImmutable $now,
+    ): int {
+        if ($snapshot->prepaidPeriod !== null) {
+            return 0;
         }
 
-        if (
-            $snapshot->status === SubscriptionStatus::ACTIVE
-            && $snapshot->activePeriod !== null
-            && $snapshot->prepaidPeriod === null
-        ) {
-            $period = $snapshot->activePeriod;
-            $periodEnds = $period->ends_at->utc();
-            $threeDaysBefore = $periodEnds->subHours(SubscriptionNoticeType::PAID_EXPIRING_3D->offsetHours());
-            $oneDayBefore = $periodEnds->subHours(SubscriptionNoticeType::PAID_EXPIRING_1D->offsetHours());
+        $trialEnds = $snapshot->trialEndsAtUtc;
 
-            if ($now->gte($threeDaysBefore) && $now->lt($oneDayBefore)) {
-                $queued += (int) $this->queueNoticeIfNotSent(
-                    account: $account,
-                    noticeType: SubscriptionNoticeType::PAID_EXPIRING_3D,
-                    deduplicationKey: "paid_expiring_3d:account:{$account->id}:period:{$period->id}",
-                    effectiveAtUtc: $threeDaysBefore,
-                    tier: $snapshot->effectiveTier,
-                    deadlineUtc: $periodEnds,
-                    subscriptionPeriodId: $period->id,
-                    queuedAtUtc: $now,
-                );
-            } elseif ($now->gte($oneDayBefore) && $now->lt($periodEnds)) {
-                $queued += (int) $this->queueNoticeIfNotSent(
-                    account: $account,
-                    noticeType: SubscriptionNoticeType::PAID_EXPIRING_1D,
-                    deduplicationKey: "paid_expiring_1d:account:{$account->id}:period:{$period->id}",
-                    effectiveAtUtc: $oneDayBefore,
-                    tier: $snapshot->effectiveTier,
-                    deadlineUtc: $periodEnds,
-                    subscriptionPeriodId: $period->id,
-                    queuedAtUtc: $now,
-                );
-            }
+        return $this->dispatchExpiryReminder(
+            account: $account,
+            snapshot: $snapshot,
+            now: $now,
+            deadlineUtc: $trialEnds,
+            threeDayNotice: SubscriptionNoticeType::TRIAL_EXPIRING_3D,
+            oneDayNotice: SubscriptionNoticeType::TRIAL_EXPIRING_1D,
+            scopeKey: "trial:{$trialEnds->timestamp}",
+        );
+    }
+
+    /**
+     * Dispatch 3-day or 1-day paid term expiration reminders when the next period is not already settled.
+     */
+    protected function dispatchPaidExpiryReminder(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        CarbonImmutable $now,
+    ): int {
+        if ($snapshot->activePeriod === null || $snapshot->prepaidPeriod !== null) {
+            return 0;
         }
 
-        if ($snapshot->status === SubscriptionStatus::GRACE && $snapshot->duePeriod !== null && $snapshot->graceEndsAtUtc !== null) {
-            $queued += (int) $this->queueNoticeIfNotSent(
+        $period = $snapshot->activePeriod;
+
+        return $this->dispatchExpiryReminder(
+            account: $account,
+            snapshot: $snapshot,
+            now: $now,
+            deadlineUtc: $period->ends_at->utc(),
+            threeDayNotice: SubscriptionNoticeType::PAID_EXPIRING_3D,
+            oneDayNotice: SubscriptionNoticeType::PAID_EXPIRING_1D,
+            scopeKey: "period:{$period->id}",
+            subscriptionPeriodId: $period->id,
+        );
+    }
+
+    /**
+     * Evaluate the 3-day and 1-day reminder windows against a deadline and queue the applicable notice once.
+     */
+    protected function dispatchExpiryReminder(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        CarbonImmutable $now,
+        CarbonImmutable $deadlineUtc,
+        SubscriptionNoticeType $threeDayNotice,
+        SubscriptionNoticeType $oneDayNotice,
+        string $scopeKey,
+        ?int $subscriptionPeriodId = null,
+    ): int {
+        $threeDaysBefore = $deadlineUtc->subHours($threeDayNotice->offsetHours());
+        $oneDayBefore = $deadlineUtc->subHours($oneDayNotice->offsetHours());
+
+        if ($now->gte($threeDaysBefore) && $now->lt($oneDayBefore)) {
+            $noticeType = $threeDayNotice;
+            $effectiveAt = $threeDaysBefore;
+        } elseif ($now->gte($oneDayBefore) && $now->lt($deadlineUtc)) {
+            $noticeType = $oneDayNotice;
+            $effectiveAt = $oneDayBefore;
+        } else {
+            return 0;
+        }
+
+        return (int) $this->queueNoticeIfNotSent(
+            account: $account,
+            noticeType: $noticeType,
+            deduplicationKey: "{$noticeType->value}:account:{$account->id}:{$scopeKey}",
+            effectiveAtUtc: $effectiveAt,
+            tier: $snapshot->effectiveTier,
+            deadlineUtc: $deadlineUtc,
+            subscriptionPeriodId: $subscriptionPeriodId,
+            queuedAtUtc: $now,
+        );
+    }
+
+    /**
+     * Dispatch the overdue grace-entry notice once for the active due period.
+     */
+    protected function dispatchGraceNotice(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        CarbonImmutable $now,
+    ): int {
+        if ($snapshot->duePeriod === null || $snapshot->graceEndsAtUtc === null) {
+            return 0;
+        }
+
+        return (int) $this->queueNoticeIfNotSent(
+            account: $account,
+            noticeType: SubscriptionNoticeType::GRACE_ENTERED,
+            deduplicationKey: "grace_entered:account:{$account->id}:period:{$snapshot->duePeriod->id}",
+            effectiveAtUtc: $snapshot->graceStartsAtUtc ?? $now,
+            tier: $snapshot->effectiveTier,
+            deadlineUtc: $snapshot->graceEndsAtUtc,
+            subscriptionPeriodId: $snapshot->duePeriod->id,
+            queuedAtUtc: $now,
+        );
+    }
+
+    /**
+     * Dispatch the applicable unpaid-trial or post-grace restriction notice once.
+     */
+    protected function dispatchRestrictionNotice(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        CarbonImmutable $now,
+    ): int {
+        if ($snapshot->latestPaidPeriod === null && $snapshot->duePeriod === null) {
+            return (int) $this->queueNoticeIfNotSent(
                 account: $account,
-                noticeType: SubscriptionNoticeType::GRACE_ENTERED,
-                deduplicationKey: "grace_entered:account:{$account->id}:period:{$snapshot->duePeriod->id}",
-                effectiveAtUtc: $snapshot->graceStartsAtUtc ?? $now,
+                noticeType: SubscriptionNoticeType::TRIAL_EXPIRED_RESTRICTED,
+                deduplicationKey: "trial_expired_restricted:account:{$account->id}:trial:{$snapshot->trialEndsAtUtc->timestamp}",
+                effectiveAtUtc: $snapshot->trialEndsAtUtc,
                 tier: $snapshot->effectiveTier,
-                deadlineUtc: $snapshot->graceEndsAtUtc,
+                deadlineUtc: $snapshot->trialEndsAtUtc,
+                queuedAtUtc: $now,
+            );
+        }
+
+        if ($snapshot->duePeriod !== null && $snapshot->restrictedSinceUtc !== null) {
+            return (int) $this->queueNoticeIfNotSent(
+                account: $account,
+                noticeType: SubscriptionNoticeType::SUBSCRIPTION_RESTRICTED,
+                deduplicationKey: "subscription_restricted:account:{$account->id}:period:{$snapshot->duePeriod->id}",
+                effectiveAtUtc: $snapshot->restrictedSinceUtc,
+                tier: $snapshot->effectiveTier,
+                deadlineUtc: $snapshot->restrictedSinceUtc,
                 subscriptionPeriodId: $snapshot->duePeriod->id,
                 queuedAtUtc: $now,
             );
         }
 
-        if ($snapshot->status === SubscriptionStatus::RESTRICTED) {
-            if ($snapshot->latestPaidPeriod === null && $snapshot->duePeriod === null) {
-                $queued += (int) $this->queueNoticeIfNotSent(
-                    account: $account,
-                    noticeType: SubscriptionNoticeType::TRIAL_EXPIRED_RESTRICTED,
-                    deduplicationKey: "trial_expired_restricted:account:{$account->id}:trial:{$snapshot->trialEndsAtUtc->timestamp}",
-                    effectiveAtUtc: $snapshot->trialEndsAtUtc,
-                    tier: $snapshot->effectiveTier,
-                    deadlineUtc: $snapshot->trialEndsAtUtc,
-                    queuedAtUtc: $now,
-                );
-            } elseif ($snapshot->duePeriod !== null && $snapshot->restrictedSinceUtc !== null) {
-                $queued += (int) $this->queueNoticeIfNotSent(
-                    account: $account,
-                    noticeType: SubscriptionNoticeType::SUBSCRIPTION_RESTRICTED,
-                    deduplicationKey: "subscription_restricted:account:{$account->id}:period:{$snapshot->duePeriod->id}",
-                    effectiveAtUtc: $snapshot->restrictedSinceUtc,
-                    tier: $snapshot->effectiveTier,
-                    deadlineUtc: $snapshot->restrictedSinceUtc,
-                    subscriptionPeriodId: $snapshot->duePeriod->id,
-                    queuedAtUtc: $now,
-                );
-            }
-        }
-
-        return $queued;
+        return 0;
     }
 
     /**
