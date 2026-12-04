@@ -41,215 +41,300 @@ class SubscriptionLifecycleService
 
         /** @var Collection<int, SubscriptionPeriod> $periods */
         $periods = $account->subscriptionPeriods;
-
-        /** @var Collection<int, SubscriptionPeriod> $paidPeriods */
-        $paidPeriods = $periods
-            ->where('status', SubscriptionPeriodStatus::PAID)
-            ->sortBy([
-                ['starts_at', 'asc'],
-                ['id', 'asc'],
-            ])
-            ->values();
-
-        /** @var SubscriptionPeriod|null $duePeriod */
-        $duePeriod = $periods
-            ->where('status', SubscriptionPeriodStatus::DUE)
-            ->sortByDesc('id')
-            ->first();
-
-        $trialStarts = $account->trial_starts_at->utc();
+        $paidPeriods = $this->resolvePaidPeriods($periods);
+        $duePeriod = $this->resolveDuePeriod($periods);
         $trialEnds = $account->trial_ends_at->utc();
 
         if ($paidPeriods->isEmpty()) {
-            $status = $now->lt($trialEnds)
-                ? SubscriptionStatus::TRIALING
-                : SubscriptionStatus::RESTRICTED;
-
-            return new SubscriptionSnapshot(
-                status: $status,
-                effectiveTier: $account->subscription_tier,
-                entitlements: $this->businessSettings->entitlementsFor($account->subscription_tier),
-                activePeriod: null,
-                duePeriod: $duePeriod,
-                prepaidPeriod: null,
-                latestPaidPeriod: null,
-                trialStartsAtUtc: $trialStarts,
-                trialEndsAtUtc: $trialEnds,
-                currentPeriodStartsAtUtc: $status === SubscriptionStatus::TRIALING ? $trialStarts : null,
-                currentPeriodEndsAtUtc: $status === SubscriptionStatus::TRIALING ? $trialEnds : null,
-                graceStartsAtUtc: null,
-                graceEndsAtUtc: null,
-                restrictedSinceUtc: $status === SubscriptionStatus::RESTRICTED ? $trialEnds : null,
-                scheduledTier: $account->scheduled_tier,
-            );
+            return $now->lt($trialEnds)
+                ? $this->buildTrialSnapshot($account, $duePeriod)
+                : $this->buildRestrictedSnapshot($account, $account->subscription_tier, $trialEnds, $duePeriod);
         }
 
-        /** @var SubscriptionPeriod|null $activePeriod */
-        $activePeriod = $paidPeriods->first(function (SubscriptionPeriod $period) use ($now): bool {
-            return $period->starts_at->utc()->lte($now)
-                && $now->lt($period->ends_at->utc())
-                && $period->confirmed_at !== null
-                && $period->confirmed_at->utc()->lt($period->ends_at->utc());
-        });
+        $activePeriod = $this->resolveActivePeriod($paidPeriods, $now);
 
         if ($activePeriod !== null) {
             $quotaEval = $this->quotaService->evaluate($account, $activePeriod->tier);
 
             if (! $quotaEval->eligible) {
-                return new SubscriptionSnapshot(
-                    status: SubscriptionStatus::RESTRICTED,
+                return $this->buildRestrictedSnapshot(
+                    account: $account,
                     effectiveTier: $account->subscription_tier,
-                    entitlements: $this->businessSettings->entitlementsFor($account->subscription_tier),
-                    activePeriod: null,
+                    restrictedSinceUtc: $activePeriod->starts_at->utc(),
                     duePeriod: $duePeriod,
                     prepaidPeriod: $activePeriod,
                     latestPaidPeriod: $activePeriod,
-                    trialStartsAtUtc: $trialStarts,
-                    trialEndsAtUtc: $trialEnds,
-                    currentPeriodStartsAtUtc: null,
-                    currentPeriodEndsAtUtc: null,
-                    graceStartsAtUtc: null,
-                    graceEndsAtUtc: null,
-                    restrictedSinceUtc: $activePeriod->starts_at->utc(),
-                    scheduledTier: $account->scheduled_tier,
                     activationBlockedByQuota: true,
                     blockingMessages: $quotaEval->blockingMessages,
                 );
             }
 
-            /** @var SubscriptionPeriod|null $nextPrepaid */
-            $nextPrepaid = $paidPeriods->first(
-                fn (SubscriptionPeriod $period): bool => $period->id !== $activePeriod->id
-                    && $period->starts_at->utc()->gte($activePeriod->ends_at->utc())
-            );
+            $nextPrepaid = $this->resolveNextPrepaidPeriod($paidPeriods, $activePeriod);
 
-            return new SubscriptionSnapshot(
-                status: SubscriptionStatus::ACTIVE,
-                effectiveTier: $activePeriod->tier,
-                entitlements: $this->businessSettings->entitlementsFor($activePeriod->tier),
-                activePeriod: $activePeriod,
-                duePeriod: $duePeriod,
-                prepaidPeriod: $nextPrepaid,
-                latestPaidPeriod: $activePeriod,
-                trialStartsAtUtc: $trialStarts,
-                trialEndsAtUtc: $trialEnds,
-                currentPeriodStartsAtUtc: $activePeriod->starts_at->utc(),
-                currentPeriodEndsAtUtc: $activePeriod->ends_at->utc(),
-                graceStartsAtUtc: null,
-                graceEndsAtUtc: null,
-                restrictedSinceUtc: null,
-                scheduledTier: $account->scheduled_tier,
-            );
+            return $this->buildActiveSnapshot($account, $activePeriod, $duePeriod, $nextPrepaid);
         }
 
         if ($now->lt($trialEnds)) {
-            /** @var SubscriptionPeriod|null $prepaidTrialTerm */
             $prepaidTrialTerm = $paidPeriods->first(
                 fn (SubscriptionPeriod $period): bool => $period->starts_at->utc()->gte($trialEnds)
             );
 
-            return new SubscriptionSnapshot(
-                status: SubscriptionStatus::TRIALING,
-                effectiveTier: $account->subscription_tier,
-                entitlements: $this->businessSettings->entitlementsFor($account->subscription_tier),
-                activePeriod: null,
-                duePeriod: $duePeriod,
-                prepaidPeriod: $prepaidTrialTerm,
-                latestPaidPeriod: $prepaidTrialTerm,
-                trialStartsAtUtc: $trialStarts,
-                trialEndsAtUtc: $trialEnds,
-                currentPeriodStartsAtUtc: $trialStarts,
-                currentPeriodEndsAtUtc: $trialEnds,
-                graceStartsAtUtc: null,
-                graceEndsAtUtc: null,
-                restrictedSinceUtc: null,
-                scheduledTier: $account->scheduled_tier,
-            );
+            return $this->buildTrialSnapshot($account, $duePeriod, $prepaidTrialTerm);
         }
 
-        /** @var SubscriptionPeriod|null $latestPaid */
-        $latestPaid = $paidPeriods
-            ->filter(fn (SubscriptionPeriod $period): bool => $period->ends_at->utc()->lte($now))
-            ->last();
+        $latestPaid = $this->resolveLatestPaidPeriod($paidPeriods, $now);
 
         if ($latestPaid === null) {
-            return new SubscriptionSnapshot(
-                status: SubscriptionStatus::RESTRICTED,
+            return $this->buildRestrictedSnapshot(
+                account: $account,
                 effectiveTier: $account->subscription_tier,
-                entitlements: $this->businessSettings->entitlementsFor($account->subscription_tier),
-                activePeriod: null,
+                restrictedSinceUtc: $trialEnds,
                 duePeriod: $duePeriod,
                 prepaidPeriod: $paidPeriods->first(),
-                latestPaidPeriod: null,
-                trialStartsAtUtc: $trialStarts,
-                trialEndsAtUtc: $trialEnds,
-                currentPeriodStartsAtUtc: null,
-                currentPeriodEndsAtUtc: null,
-                graceStartsAtUtc: null,
-                graceEndsAtUtc: null,
-                restrictedSinceUtc: $trialEnds,
-                scheduledTier: $account->scheduled_tier,
             );
         }
 
         if ($latestPaid->confirmed_at !== null && $latestPaid->confirmed_at->utc()->gte($latestPaid->ends_at->utc())) {
-            return new SubscriptionSnapshot(
-                status: SubscriptionStatus::RESTRICTED,
+            return $this->buildRestrictedSnapshot(
+                account: $account,
                 effectiveTier: $latestPaid->tier,
-                entitlements: $this->businessSettings->entitlementsFor($latestPaid->tier),
-                activePeriod: null,
-                duePeriod: $duePeriod,
-                prepaidPeriod: null,
-                latestPaidPeriod: $latestPaid,
-                trialStartsAtUtc: $trialStarts,
-                trialEndsAtUtc: $trialEnds,
-                currentPeriodStartsAtUtc: null,
-                currentPeriodEndsAtUtc: null,
-                graceStartsAtUtc: null,
-                graceEndsAtUtc: null,
                 restrictedSinceUtc: $latestPaid->ends_at->utc(),
-                scheduledTier: $account->scheduled_tier,
+                duePeriod: $duePeriod,
+                latestPaidPeriod: $latestPaid,
             );
         }
 
         [$graceStartsAt, $graceEndsAt] = $this->resolveGraceWindow($latestPaid, $duePeriod);
 
         if ($now->lt($graceEndsAt)) {
-            return new SubscriptionSnapshot(
-                status: SubscriptionStatus::GRACE,
-                effectiveTier: $latestPaid->tier,
-                entitlements: $this->businessSettings->entitlementsFor($latestPaid->tier),
-                activePeriod: null,
-                duePeriod: $duePeriod,
-                prepaidPeriod: null,
-                latestPaidPeriod: $latestPaid,
-                trialStartsAtUtc: $trialStarts,
-                trialEndsAtUtc: $trialEnds,
-                currentPeriodStartsAtUtc: $latestPaid->starts_at->utc(),
-                currentPeriodEndsAtUtc: $latestPaid->ends_at->utc(),
-                graceStartsAtUtc: $graceStartsAt,
-                graceEndsAtUtc: $graceEndsAt,
-                restrictedSinceUtc: null,
-                scheduledTier: $account->scheduled_tier,
-            );
+            return $this->buildGraceSnapshot($account, $latestPaid, $duePeriod, $graceStartsAt, $graceEndsAt);
         }
 
-        return new SubscriptionSnapshot(
-            status: SubscriptionStatus::RESTRICTED,
+        return $this->buildRestrictedSnapshot(
+            account: $account,
             effectiveTier: $latestPaid->tier,
-            entitlements: $this->businessSettings->entitlementsFor($latestPaid->tier),
-            activePeriod: null,
+            restrictedSinceUtc: $graceEndsAt,
             duePeriod: $duePeriod,
-            prepaidPeriod: null,
             latestPaidPeriod: $latestPaid,
-            trialStartsAtUtc: $trialStarts,
-            trialEndsAtUtc: $trialEnds,
             currentPeriodStartsAtUtc: $latestPaid->starts_at->utc(),
             currentPeriodEndsAtUtc: $latestPaid->ends_at->utc(),
             graceStartsAtUtc: $graceStartsAt,
             graceEndsAtUtc: $graceEndsAt,
-            restrictedSinceUtc: $graceEndsAt,
+        );
+    }
+
+    /**
+     * Filter and sort confirmed paid subscription periods chronologically.
+     *
+     * @param  Collection<int, SubscriptionPeriod>  $periods
+     * @return Collection<int, SubscriptionPeriod>
+     */
+    protected function resolvePaidPeriods(Collection $periods): Collection
+    {
+        return $periods
+            ->where('status', SubscriptionPeriodStatus::PAID)
+            ->sortBy([
+                ['starts_at', 'asc'],
+                ['id', 'asc'],
+            ])
+            ->values();
+    }
+
+    /**
+     * Resolve the latest open due renewal period, if any.
+     *
+     * @param  Collection<int, SubscriptionPeriod>  $periods
+     */
+    protected function resolveDuePeriod(Collection $periods): ?SubscriptionPeriod
+    {
+        return $periods
+            ->where('status', SubscriptionPeriodStatus::DUE)
+            ->sortByDesc('id')
+            ->first();
+    }
+
+    /**
+     * Resolve the currently active paid period covering the given UTC instant.
+     *
+     * @param  Collection<int, SubscriptionPeriod>  $paidPeriods
+     */
+    protected function resolveActivePeriod(Collection $paidPeriods, CarbonImmutable $now): ?SubscriptionPeriod
+    {
+        return $paidPeriods->first(function (SubscriptionPeriod $period) use ($now): bool {
+            return $period->starts_at->utc()->lte($now)
+                && $now->lt($period->ends_at->utc())
+                && $period->confirmed_at !== null
+                && $period->confirmed_at->utc()->lt($period->ends_at->utc());
+        });
+    }
+
+    /**
+     * Resolve a confirmed future prepaid period scheduled after the active period.
+     *
+     * @param  Collection<int, SubscriptionPeriod>  $paidPeriods
+     */
+    protected function resolveNextPrepaidPeriod(
+        Collection $paidPeriods,
+        SubscriptionPeriod $activePeriod,
+    ): ?SubscriptionPeriod {
+        return $paidPeriods->first(
+            fn (SubscriptionPeriod $period): bool => $period->id !== $activePeriod->id
+                && $period->starts_at->utc()->gte($activePeriod->ends_at->utc())
+        );
+    }
+
+    /**
+     * Resolve the most recently ended paid period at or before the given UTC instant.
+     *
+     * @param  Collection<int, SubscriptionPeriod>  $paidPeriods
+     */
+    protected function resolveLatestPaidPeriod(Collection $paidPeriods, CarbonImmutable $now): ?SubscriptionPeriod
+    {
+        return $paidPeriods
+            ->filter(fn (SubscriptionPeriod $period): bool => $period->ends_at->utc()->lte($now))
+            ->last();
+    }
+
+    /**
+     * Build a snapshot for an active 14-day trial (with or without a prepaid first paid term).
+     */
+    protected function buildTrialSnapshot(
+        BillingAccount $account,
+        ?SubscriptionPeriod $duePeriod,
+        ?SubscriptionPeriod $prepaidPeriod = null,
+    ): SubscriptionSnapshot {
+        return $this->makeSnapshot(
+            account: $account,
+            status: SubscriptionStatus::TRIALING,
+            effectiveTier: $account->subscription_tier,
+            duePeriod: $duePeriod,
+            prepaidPeriod: $prepaidPeriod,
+            latestPaidPeriod: $prepaidPeriod,
+            currentPeriodStartsAtUtc: $account->trial_starts_at->utc(),
+            currentPeriodEndsAtUtc: $account->trial_ends_at->utc(),
+        );
+    }
+
+    /**
+     * Build a snapshot for an active paid subscription period.
+     */
+    protected function buildActiveSnapshot(
+        BillingAccount $account,
+        SubscriptionPeriod $activePeriod,
+        ?SubscriptionPeriod $duePeriod,
+        ?SubscriptionPeriod $nextPrepaid,
+    ): SubscriptionSnapshot {
+        return $this->makeSnapshot(
+            account: $account,
+            status: SubscriptionStatus::ACTIVE,
+            effectiveTier: $activePeriod->tier,
+            activePeriod: $activePeriod,
+            duePeriod: $duePeriod,
+            prepaidPeriod: $nextPrepaid,
+            latestPaidPeriod: $activePeriod,
+            currentPeriodStartsAtUtc: $activePeriod->starts_at->utc(),
+            currentPeriodEndsAtUtc: $activePeriod->ends_at->utc(),
+        );
+    }
+
+    /**
+     * Build a snapshot for an overdue paid renewal currently within its grace window.
+     */
+    protected function buildGraceSnapshot(
+        BillingAccount $account,
+        SubscriptionPeriod $latestPaid,
+        ?SubscriptionPeriod $duePeriod,
+        CarbonImmutable $graceStartsAt,
+        CarbonImmutable $graceEndsAt,
+    ): SubscriptionSnapshot {
+        return $this->makeSnapshot(
+            account: $account,
+            status: SubscriptionStatus::GRACE,
+            effectiveTier: $latestPaid->tier,
+            duePeriod: $duePeriod,
+            latestPaidPeriod: $latestPaid,
+            currentPeriodStartsAtUtc: $latestPaid->starts_at->utc(),
+            currentPeriodEndsAtUtc: $latestPaid->ends_at->utc(),
+            graceStartsAtUtc: $graceStartsAt,
+            graceEndsAtUtc: $graceEndsAt,
+        );
+    }
+
+    /**
+     * Build a snapshot for a restricted subscription state.
+     *
+     * @param  list<string>  $blockingMessages
+     */
+    protected function buildRestrictedSnapshot(
+        BillingAccount $account,
+        SubscriptionTier $effectiveTier,
+        CarbonImmutable $restrictedSinceUtc,
+        ?SubscriptionPeriod $duePeriod,
+        ?SubscriptionPeriod $prepaidPeriod = null,
+        ?SubscriptionPeriod $latestPaidPeriod = null,
+        ?CarbonImmutable $currentPeriodStartsAtUtc = null,
+        ?CarbonImmutable $currentPeriodEndsAtUtc = null,
+        ?CarbonImmutable $graceStartsAtUtc = null,
+        ?CarbonImmutable $graceEndsAtUtc = null,
+        bool $activationBlockedByQuota = false,
+        array $blockingMessages = [],
+    ): SubscriptionSnapshot {
+        return $this->makeSnapshot(
+            account: $account,
+            status: SubscriptionStatus::RESTRICTED,
+            effectiveTier: $effectiveTier,
+            duePeriod: $duePeriod,
+            prepaidPeriod: $prepaidPeriod,
+            latestPaidPeriod: $latestPaidPeriod,
+            currentPeriodStartsAtUtc: $currentPeriodStartsAtUtc,
+            currentPeriodEndsAtUtc: $currentPeriodEndsAtUtc,
+            graceStartsAtUtc: $graceStartsAtUtc,
+            graceEndsAtUtc: $graceEndsAtUtc,
+            restrictedSinceUtc: $restrictedSinceUtc,
+            activationBlockedByQuota: $activationBlockedByQuota,
+            blockingMessages: $blockingMessages,
+        );
+    }
+
+    /**
+     * Instantiate a SubscriptionSnapshot with shared account metadata and resolved entitlements.
+     *
+     * @param  list<string>  $blockingMessages
+     */
+    private function makeSnapshot(
+        BillingAccount $account,
+        SubscriptionStatus $status,
+        SubscriptionTier $effectiveTier,
+        ?SubscriptionPeriod $activePeriod = null,
+        ?SubscriptionPeriod $duePeriod = null,
+        ?SubscriptionPeriod $prepaidPeriod = null,
+        ?SubscriptionPeriod $latestPaidPeriod = null,
+        ?CarbonImmutable $currentPeriodStartsAtUtc = null,
+        ?CarbonImmutable $currentPeriodEndsAtUtc = null,
+        ?CarbonImmutable $graceStartsAtUtc = null,
+        ?CarbonImmutable $graceEndsAtUtc = null,
+        ?CarbonImmutable $restrictedSinceUtc = null,
+        bool $activationBlockedByQuota = false,
+        array $blockingMessages = [],
+    ): SubscriptionSnapshot {
+        return new SubscriptionSnapshot(
+            status: $status,
+            effectiveTier: $effectiveTier,
+            entitlements: $this->businessSettings->entitlementsFor($effectiveTier),
+            activePeriod: $activePeriod,
+            duePeriod: $duePeriod,
+            prepaidPeriod: $prepaidPeriod,
+            latestPaidPeriod: $latestPaidPeriod,
+            trialStartsAtUtc: $account->trial_starts_at->utc(),
+            trialEndsAtUtc: $account->trial_ends_at->utc(),
+            currentPeriodStartsAtUtc: $currentPeriodStartsAtUtc,
+            currentPeriodEndsAtUtc: $currentPeriodEndsAtUtc,
+            graceStartsAtUtc: $graceStartsAtUtc,
+            graceEndsAtUtc: $graceEndsAtUtc,
+            restrictedSinceUtc: $restrictedSinceUtc,
             scheduledTier: $account->scheduled_tier,
+            activationBlockedByQuota: $activationBlockedByQuota,
+            blockingMessages: $blockingMessages,
         );
     }
 
