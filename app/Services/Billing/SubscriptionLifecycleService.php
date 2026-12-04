@@ -373,107 +373,14 @@ class SubscriptionLifecycleService
         $now = ($at ?? now())->toImmutable()->utc();
 
         return DB::transaction(function () use ($account, $now): LifecycleSyncResult {
-            /** @var BillingAccount $locked */
-            $locked = BillingAccount::query()
-                ->with(['billingContact', 'gyms', 'subscriptionPeriods'])
-                ->whereKey($account->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            $transitions = 0;
-            $notices = 0;
-
+            $locked = $this->lockAccountForSync($account->id);
             $previousStatus = $locked->subscription_status;
             $previousTier = $locked->subscription_tier;
 
-            $snapshot = $this->snapshot($locked, $now);
-            $duePeriod = $this->ensureDueRenewalPeriodIfEligible($locked, $snapshot, $now);
-
-            if ($duePeriod !== null) {
-                $locked->unsetRelation('subscriptionPeriods');
-                $snapshot = $this->snapshot($locked, $now);
-            }
-
-            if ($snapshot->status === SubscriptionStatus::GRACE && $snapshot->graceStartsAtUtc !== null) {
-                $transitions += $this->recordTransitionOnce(
-                    account: $locked,
-                    periodId: $snapshot->duePeriod?->id,
-                    eventType: SubscriptionEventType::ENTERED_GRACE,
-                    fromStatus: SubscriptionStatus::ACTIVE,
-                    toStatus: SubscriptionStatus::GRACE,
-                    fromTier: $previousTier,
-                    toTier: $snapshot->effectiveTier,
-                    effectiveAt: $snapshot->graceStartsAtUtc,
-                    recordedAt: $now,
-                    dedupPeriodId: $snapshot->duePeriod?->id,
-                );
-            }
-
-            if ($snapshot->status === SubscriptionStatus::RESTRICTED && $snapshot->restrictedSinceUtc !== null) {
-                if ($snapshot->graceStartsAtUtc !== null && $snapshot->duePeriod !== null) {
-                    $transitions += $this->recordTransitionOnce(
-                        account: $locked,
-                        periodId: $snapshot->duePeriod->id,
-                        eventType: SubscriptionEventType::ENTERED_GRACE,
-                        fromStatus: SubscriptionStatus::ACTIVE,
-                        toStatus: SubscriptionStatus::GRACE,
-                        fromTier: $previousTier,
-                        toTier: $snapshot->effectiveTier,
-                        effectiveAt: $snapshot->graceStartsAtUtc,
-                        recordedAt: $now,
-                        dedupPeriodId: $snapshot->duePeriod->id,
-                    );
-                }
-
-                $fromStatus = $snapshot->graceStartsAtUtc !== null
-                    ? SubscriptionStatus::GRACE
-                    : SubscriptionStatus::TRIALING;
-
-                $transitions += $this->recordTransitionOnce(
-                    account: $locked,
-                    periodId: $snapshot->duePeriod?->id,
-                    eventType: SubscriptionEventType::RESTRICTED,
-                    fromStatus: $fromStatus,
-                    toStatus: SubscriptionStatus::RESTRICTED,
-                    fromTier: $previousTier,
-                    toTier: $snapshot->effectiveTier,
-                    effectiveAt: $snapshot->restrictedSinceUtc,
-                    recordedAt: $now,
-                    dedupPeriodId: $snapshot->duePeriod?->id,
-                );
-            }
-
-            if (
-                $snapshot->status === SubscriptionStatus::ACTIVE
-                && $snapshot->activePeriod !== null
-                && $previousStatus !== SubscriptionStatus::ACTIVE
-            ) {
-                $transitions += $this->recordTransitionOnce(
-                    account: $locked,
-                    periodId: $snapshot->activePeriod->id,
-                    eventType: SubscriptionEventType::ACTIVATED,
-                    fromStatus: $previousStatus,
-                    toStatus: SubscriptionStatus::ACTIVE,
-                    fromTier: $previousTier,
-                    toTier: $snapshot->effectiveTier,
-                    effectiveAt: $snapshot->activePeriod->starts_at->utc(),
-                    recordedAt: $now,
-                    dedupPeriodId: $snapshot->activePeriod->id,
-                );
-            }
-
-            if (
-                $locked->subscription_status !== $snapshot->status
-                || $locked->subscription_tier !== $snapshot->effectiveTier
-            ) {
-                $locked->update([
-                    'subscription_status' => $snapshot->status,
-                    'subscription_tier' => $snapshot->effectiveTier,
-                    'updated_at' => $now,
-                ]);
-            }
-
-            $notices += $this->dispatchDueNotices($locked, $snapshot, $now);
+            $snapshot = $this->resolveSyncedSnapshot($locked, $now);
+            $transitions = $this->recordMissedTransitions($locked, $snapshot, $previousStatus, $previousTier, $now);
+            $this->persistAccountSnapshot($locked, $snapshot, $now);
+            $notices = $this->dispatchDueNotices($locked, $snapshot, $now);
 
             return new LifecycleSyncResult(
                 accountsProcessed: 1,
@@ -481,6 +388,164 @@ class SubscriptionLifecycleService
                 noticesQueued: $notices,
             );
         });
+    }
+
+    /**
+     * Lock the billing account and eager-load relations required for lifecycle synchronization.
+     */
+    protected function lockAccountForSync(int $accountId): BillingAccount
+    {
+        return BillingAccount::query()
+            ->with(['billingContact', 'gyms', 'subscriptionPeriods'])
+            ->whereKey($accountId)
+            ->lockForUpdate()
+            ->firstOrFail();
+    }
+
+    /**
+     * Evaluate the account snapshot after materializing any newly due renewal period.
+     */
+    protected function resolveSyncedSnapshot(BillingAccount $account, CarbonImmutable $now): SubscriptionSnapshot
+    {
+        $snapshot = $this->snapshot($account, $now);
+        $duePeriod = $this->ensureDueRenewalPeriodIfEligible($account, $snapshot, $now);
+
+        if ($duePeriod === null) {
+            return $snapshot;
+        }
+
+        $account->unsetRelation('subscriptionPeriods');
+
+        return $this->snapshot($account, $now);
+    }
+
+    /**
+     * Record any missed lifecycle transitions with their true UTC effective deadlines.
+     */
+    protected function recordMissedTransitions(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        SubscriptionStatus $previousStatus,
+        SubscriptionTier $previousTier,
+        CarbonImmutable $now,
+    ): int {
+        return match ($snapshot->status) {
+            SubscriptionStatus::GRACE => $this->recordGraceEntryTransition($account, $snapshot, $previousTier, $now),
+            SubscriptionStatus::RESTRICTED => $this->recordRestrictionCatchUpTransitions($account, $snapshot, $previousTier, $now),
+            SubscriptionStatus::ACTIVE => $this->recordActivationTransition($account, $snapshot, $previousStatus, $previousTier, $now),
+            SubscriptionStatus::TRIALING => 0,
+        };
+    }
+
+    /**
+     * Record grace entry for an overdue paid renewal if not already recorded.
+     */
+    protected function recordGraceEntryTransition(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        SubscriptionTier $previousTier,
+        CarbonImmutable $now,
+    ): int {
+        if ($snapshot->graceStartsAtUtc === null) {
+            return 0;
+        }
+
+        return $this->recordTransitionOnce(
+            account: $account,
+            periodId: $snapshot->duePeriod?->id,
+            eventType: SubscriptionEventType::ENTERED_GRACE,
+            fromStatus: SubscriptionStatus::ACTIVE,
+            toStatus: SubscriptionStatus::GRACE,
+            fromTier: $previousTier,
+            toTier: $snapshot->effectiveTier,
+            effectiveAt: $snapshot->graceStartsAtUtc,
+            recordedAt: $now,
+        );
+    }
+
+    /**
+     * Record missed grace entry (when catching up after grace) and restriction transitions.
+     */
+    protected function recordRestrictionCatchUpTransitions(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        SubscriptionTier $previousTier,
+        CarbonImmutable $now,
+    ): int {
+        if ($snapshot->restrictedSinceUtc === null) {
+            return 0;
+        }
+
+        $transitions = 0;
+
+        if ($snapshot->graceStartsAtUtc !== null && $snapshot->duePeriod !== null) {
+            $transitions += $this->recordGraceEntryTransition($account, $snapshot, $previousTier, $now);
+        }
+
+        $fromStatus = $snapshot->graceStartsAtUtc !== null
+            ? SubscriptionStatus::GRACE
+            : SubscriptionStatus::TRIALING;
+
+        return $transitions + $this->recordTransitionOnce(
+            account: $account,
+            periodId: $snapshot->duePeriod?->id,
+            eventType: SubscriptionEventType::RESTRICTED,
+            fromStatus: $fromStatus,
+            toStatus: SubscriptionStatus::RESTRICTED,
+            fromTier: $previousTier,
+            toTier: $snapshot->effectiveTier,
+            effectiveAt: $snapshot->restrictedSinceUtc,
+            recordedAt: $now,
+        );
+    }
+
+    /**
+     * Record transition into active paid service when an unactivated period begins.
+     */
+    protected function recordActivationTransition(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        SubscriptionStatus $previousStatus,
+        SubscriptionTier $previousTier,
+        CarbonImmutable $now,
+    ): int {
+        if ($snapshot->activePeriod === null || $previousStatus === SubscriptionStatus::ACTIVE) {
+            return 0;
+        }
+
+        return $this->recordTransitionOnce(
+            account: $account,
+            periodId: $snapshot->activePeriod->id,
+            eventType: SubscriptionEventType::ACTIVATED,
+            fromStatus: $previousStatus,
+            toStatus: SubscriptionStatus::ACTIVE,
+            fromTier: $previousTier,
+            toTier: $snapshot->effectiveTier,
+            effectiveAt: $snapshot->activePeriod->starts_at->utc(),
+            recordedAt: $now,
+        );
+    }
+
+    /**
+     * Persist updated status and effective tier on the billing account when changed.
+     */
+    protected function persistAccountSnapshot(
+        BillingAccount $account,
+        SubscriptionSnapshot $snapshot,
+        CarbonImmutable $now,
+    ): void {
+        if (
+            $account->subscription_status === $snapshot->status
+            && $account->subscription_tier === $snapshot->effectiveTier
+        ) {
+            return;
+        }
+
+        $account->update([
+            'subscription_status' => $snapshot->status,
+            'subscription_tier' => $snapshot->effectiveTier,
+            'updated_at' => $now,
+        ]);
     }
 
     /**
@@ -723,15 +788,14 @@ class SubscriptionLifecycleService
         SubscriptionTier $toTier,
         CarbonImmutable $effectiveAt,
         CarbonImmutable $recordedAt,
-        ?int $dedupPeriodId,
     ): int {
         $exists = SubscriptionEvent::query()
             ->where('billing_account_id', $account->id)
             ->where('event_type', $eventType->value)
             ->where('effective_at', $effectiveAt)
             ->when(
-                $dedupPeriodId !== null,
-                fn ($query) => $query->where('subscription_period_id', $dedupPeriodId)
+                $periodId !== null,
+                fn ($query) => $query->where('subscription_period_id', $periodId)
             )
             ->exists();
 
