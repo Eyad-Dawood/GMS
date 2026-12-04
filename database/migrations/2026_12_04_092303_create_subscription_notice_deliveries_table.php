@@ -25,7 +25,10 @@ return new class extends Migration
             $table->timestamp('queued_at');
             $table->timestamps();
 
-            $table->index(['billing_account_id', 'notice_type']);
+            $table->index(
+                ['billing_account_id', 'notice_type'],
+                'snd_billing_account_notice_type_index'
+            ); #explicitly name the index for clarity and to avoid long index name exception
         });
     }
 
