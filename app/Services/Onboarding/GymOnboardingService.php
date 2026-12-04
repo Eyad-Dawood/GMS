@@ -225,6 +225,10 @@ class GymOnboardingService
         $owner = $this->createOwnerUser($invitation, $data, $gym);
         $owner->markEmailAsVerified();
 
+        $billingAccount->update([
+            'billing_contact_user_id' => $owner->id,
+        ]);
+
         $invitation->update([
             'accepted_by_user_id' => $owner->id,
             'gym_id' => $gym->id,

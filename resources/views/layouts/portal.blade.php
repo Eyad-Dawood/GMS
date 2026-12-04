@@ -26,6 +26,9 @@
                             <a href="{{ route('platform.invitations.index') }}" class="text-slate-700 hover:text-slate-950">
                                 Invitations
                             </a>
+                            <a href="{{ route('platform.billing-settings.edit') }}" class="text-slate-700 hover:text-slate-950">
+                                Billing Settings
+                            </a>
                         @elseif (auth('web')->user()->role === \App\Enums\Auth\UserRole::OWNER)
                             <a href="{{ route('owner.dashboard') }}" class="text-slate-700 hover:text-slate-950">
                                 My Gym

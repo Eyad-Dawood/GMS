@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Auth\UserRole;
 use App\Enums\Billing\SubscriptionTier;
 use App\Models\Concerns\HasPagination;
+use App\Services\Billing\SubscriptionLifecycleService;
 use App\Settings\BusinessSettings;
 use Carbon\CarbonImmutable;
 use Database\Factories\GymFactory;
@@ -88,11 +89,21 @@ class Gym extends Model
     }
 
     /**
-     * Get the active subscription tier for this gym from its billing account.
+     * Get the effective subscription tier for this gym from its billing account lifecycle.
      */
     public function subscriptionTier(): SubscriptionTier
     {
-        return $this->billingAccount->subscription_tier;
+        return app(SubscriptionLifecycleService::class)
+            ->snapshot($this->billingAccount)
+            ->effectiveTier;
+    }
+
+    /**
+     * Convert a UTC instant into this gym's local timezone for display.
+     */
+    public function formatLocalDeadline(?CarbonImmutable $utc): ?CarbonImmutable
+    {
+        return $utc?->utc()->setTimezone($this->timezone);
     }
 
     /**

@@ -29,6 +29,12 @@ class BusinessSettings extends Settings
 
     public ?int $enterprise_max_locations;
 
+    public int $starter_monthly_price_piasters;
+
+    public int $growth_monthly_price_piasters;
+
+    public int $subscription_grace_duration_hours;
+
     public static function group(): string
     {
         return 'business';
@@ -82,5 +88,17 @@ class BusinessSettings extends Settings
             'max_trainers' => $this->maxTrainersFor($tier),
             'max_locations' => $this->maxLocationsFor($tier),
         ];
+    }
+
+    /**
+     * Get the configured default monthly price in piasters for Starter/Growth, or null for Enterprise.
+     */
+    public function monthlyPricePiastersFor(SubscriptionTier $tier): ?int
+    {
+        return match ($tier) {
+            SubscriptionTier::STARTER => $this->starter_monthly_price_piasters,
+            SubscriptionTier::GROWTH => $this->growth_monthly_price_piasters,
+            SubscriptionTier::ENTERPRISE => null,
+        };
     }
 }

@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
@@ -226,8 +227,11 @@ it('supports reversible P1 migrations on populated data and preserves starter JW
         ->postJson('/api/auth/logout')
         ->assertOk();
 
-    // Rollback the 4 P1 migrations on populated database and re-migrate cleanly
-    Artisan::call('migrate:rollback', ['--step' => 4, '--force' => true]);
+    // Rollback through P1 migrations on populated database and re-migrate cleanly
+    $stepsToRollbackP1 = DB::table('migrations')
+        ->where('migration', '>=', '2026_12_02_140151_create_billing_accounts_table')
+        ->count();
+    Artisan::call('migrate:rollback', ['--step' => $stepsToRollbackP1, '--force' => true]);
 
     expect(Schema::hasColumn('users', 'gym_id'))->toBeFalse()
         ->and(Schema::hasTable('owner_invitations'))->toBeFalse()

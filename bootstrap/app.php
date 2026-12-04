@@ -3,6 +3,7 @@
 use App\Enums\Http\HttpStatus;
 use App\Exceptions\BusinessException;
 use App\Http\Middleware\CheckUserRole;
+use App\Http\Middleware\EnsureSubscriptionAllowsOperation;
 use App\Http\Middleware\IdentifyTenant;
 use App\Http\Middleware\RequestTracingMiddleware;
 use App\Http\Middleware\SetAppLocale;
@@ -28,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'role' => CheckUserRole::class,
             'tenant' => IdentifyTenant::class,
+            'subscription' => EnsureSubscriptionAllowsOperation::class,
         ]);
         $middleware->redirectUsersTo(function (Request $request): string {
             $user = $request->user('web');
